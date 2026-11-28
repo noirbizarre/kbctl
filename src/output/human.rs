@@ -51,6 +51,13 @@ pub(crate) fn render(
     // Inspection is the explicit diagnostic command, even without a verbosity flag.
     options.detail |= document.command == "device.inspect";
     let mut renderer = Renderer { writer, options };
+    if let Some(receipt) = &document.control_result {
+        renderer
+            .control(receipt)
+            .and_then(|()| renderer.writer.flush())
+            .map_err(|e| Error::io("write control result", e))?;
+        return Ok(());
+    }
     renderer
         .document(document)
         .and_then(|()| renderer.writer.flush())
@@ -61,6 +68,57 @@ struct Renderer<'a, W: Write> {
     options: Options,
 }
 impl<W: Write> Renderer<'_, W> {
+    fn control(&mut self, receipt: &crate::application::control::Receipt) -> io::Result<()> {
+        self.heading(&format!(
+            "{} {} ({})",
+            receipt.lock,
+            if receipt.observed { "on" } else { "off" },
+            receipt.outcome.replace('_', " ")
+        ))?;
+        self.label("Authority", &receipt.scope.authority)?;
+        self.label(
+            "Verification",
+            match receipt.scope.verification {
+                crate::application::control::Verification::KernelLedFeedback => {
+                    "kernel LED feedback (not a global compositor-state query)"
+                }
+                crate::application::control::Verification::XkbLockedModifiers => {
+                    "XKB logical locked modifiers"
+                }
+                crate::application::control::Verification::ConsoleKeyboardFlags => {
+                    "console logical keyboard flags"
+                }
+            },
+        )?;
+        self.label("Mutation", &receipt.mutation.to_string())?;
+        if self.options.detail {
+            self.label("Before", if receipt.before { "on" } else { "off" })?;
+            self.label("Requested", if receipt.requested { "on" } else { "off" })?;
+            if let Some(device) = &receipt.scope.device {
+                self.label("Device", device)?;
+            }
+            if let Some(endpoint) = &receipt.scope.endpoint {
+                self.label("Endpoint", &endpoint.to_string_lossy())?;
+            }
+            if let Some(seat) = &receipt.scope.seat {
+                self.label("Seat", seat)?;
+            }
+            if let Some(seat) = &receipt.scope.logical_seat {
+                self.label("Logical seat metadata", seat)?;
+            }
+            for feedback in &receipt.scope.feedback {
+                self.label(
+                    "Feedback",
+                    &format!(
+                        "{} ({})",
+                        feedback.path.display(),
+                        feedback.input_syspath.display()
+                    ),
+                )?;
+            }
+        }
+        Ok(())
+    }
     fn styled(&self, text: &str, style: Style) -> String {
         style
             .force_styling(self.options.color)

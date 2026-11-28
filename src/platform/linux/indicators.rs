@@ -98,29 +98,7 @@ impl Opener for LinuxOpener {
             FileMode::empty(),
         )
         .map_err(|e| error(path, "open read-only indicator node", e.into()))?;
-        let stat =
-            fstat(&fd).map_err(|e| error(path, "inspect opened indicator node", e.into()))?;
-        if SFlag::from_bits_truncate(stat.st_mode) != SFlag::S_IFCHR {
-            return Err(invalid(
-                path,
-                "validate character device",
-                ErrorKind::Binding,
-            ));
-        }
-        let link = PathBuf::from(format!(
-            "/sys/dev/char/{}:{}",
-            major(stat.st_rdev),
-            minor(stat.st_rdev)
-        ));
-        let actual =
-            fs::canonicalize(&link).map_err(|e| error(&link, "resolve opened device number", e))?;
-        if actual != descriptor.key.0 {
-            return Err(invalid(
-                path,
-                "match opened device to discovery",
-                ErrorKind::Binding,
-            ));
-        }
+        check_binding(&fd, endpoint)?;
         let driver = Driver::initialize(
             SystemIo {
                 fd,
@@ -131,24 +109,47 @@ impl Opener for LinuxOpener {
         )?;
         // Bracket admission, not only path lookup: replacement during filters/ioctls must not publish a mixed binding.
         check_incarnation(&descriptor.key.0, expected)?;
-        if fs::canonicalize(&link).map_err(|e| error(&link, "revalidate opened attachment", e))?
-            != descriptor.key.0
-        {
-            return Err(invalid(
-                path,
-                "revalidate indicator attachment",
-                ErrorKind::Binding,
-            ));
-        }
+        check_binding(&driver.io.fd, endpoint)?;
         Ok(driver)
     }
 }
-fn check_incarnation(path: &Path, expected: &Incarnation) -> Result<(), AccessError> {
+pub(super) fn check_incarnation(path: &Path, expected: &Incarnation) -> Result<(), AccessError> {
     let stat = fs::metadata(path).map_err(|e| error(path, "validate sysfs attachment", e))?;
     if (stat.dev(), stat.ino()) != (expected.device, expected.inode) {
         return Err(invalid(
             path,
             "reject replaced sysfs attachment",
+            ErrorKind::Binding,
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn check_binding(fd: &OwnedFd, endpoint: &InputEndpoint) -> Result<(), AccessError> {
+    let path = endpoint
+        .descriptor
+        .devnode
+        .known()
+        .unwrap_or(&endpoint.descriptor.key.0);
+    let stat = fstat(fd).map_err(|e| error(path, "inspect opened input node", e.into()))?;
+    if SFlag::from_bits_truncate(stat.st_mode) != SFlag::S_IFCHR {
+        return Err(invalid(
+            path,
+            "validate character device",
+            ErrorKind::Binding,
+        ));
+    }
+    let link = PathBuf::from(format!(
+        "/sys/dev/char/{}:{}",
+        major(stat.st_rdev),
+        minor(stat.st_rdev)
+    ));
+    let actual =
+        fs::canonicalize(&link).map_err(|e| error(&link, "resolve opened device number", e))?;
+    if actual != endpoint.descriptor.key.0 {
+        return Err(invalid(
+            path,
+            "match opened device to discovery",
             ErrorKind::Binding,
         ));
     }

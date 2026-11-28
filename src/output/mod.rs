@@ -65,6 +65,8 @@ impl Notice {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Document {
     #[serde(skip)]
+    pub(crate) control_result: Option<crate::application::control::Receipt>,
+    #[serde(skip)]
     pub(crate) human_view: Option<human::View>,
     pub(crate) schema_version: u8,
     pub(crate) command: &'static str,
@@ -81,7 +83,18 @@ pub(crate) struct Document {
 
 impl Document {
     pub(crate) fn failure(operation: &Operation, error: &Error) -> Self {
+        let mut diagnostic = json!({"code": error.code().map(|c| c.to_string()).unwrap_or_else(|| "kbctl::cli::error".into()),
+            "message": error.to_string(), "help": error.help().map(|h| h.to_string())});
+        if let Error::Control(control) = error {
+            diagnostic["details"] = serde_json::to_value(control)
+                .expect("control diagnostics contain only serializable facts");
+            if let Operation::SetIndicator(request) = operation {
+                diagnostic["details"]["request"] = json!({"lock": crate::application::control::lock_name(request.lock),
+                    "requested": request.enabled, "context": request.context, "device": request.device, "seat": request.seat, "endpoint": request.endpoint});
+            }
+        }
         Self {
+            control_result: None,
             human_view: None,
             schema_version: 1,
             command: operation.name(),
@@ -89,10 +102,24 @@ impl Document {
             cursor: None,
             time_domain: None,
             data: None,
-            error: Some(
-                json!({"code": error.code().map(|c| c.to_string()).unwrap_or_else(|| "kbctl::cli::error".into()),
-                "message": error.to_string(), "help": error.help().map(|h| h.to_string())}),
+            error: Some(diagnostic),
+        }
+    }
+
+    pub(crate) fn controlled(receipt: crate::application::control::Receipt) -> Self {
+        Self {
+            data: Some(
+                serde_json::to_value(&receipt)
+                    .expect("control receipts contain serializable facts"),
             ),
+            control_result: Some(receipt),
+            human_view: None,
+            schema_version: 1,
+            command: "indicator.set",
+            event: "result",
+            cursor: None,
+            time_domain: None,
+            error: None,
         }
     }
 
@@ -221,6 +248,15 @@ impl Document {
         let indicator_data = json!({"scope": "per_endpoint_kernel_state", "sources": indicators, "devices": grouped,
             "collection": if indicators.is_empty() { "no_sources" } else { "observed" }});
         let mut data = match operation {
+            Operation::SetIndicator(_) => {
+                return Err(crate::application::control::Error::new(
+                    crate::application::control::Kind::Unsupported,
+                    "render control snapshot",
+                    "indicator.set",
+                    "use the verified control receipt, not an observation snapshot",
+                )
+                .into());
+            }
             Operation::Devices | Operation::AllDevices => {
                 json!({"discovery": discovery, "devices": devices, "problems": notices})
             }
@@ -250,6 +286,7 @@ impl Document {
                 .cmp(&(&b.user_selector.id, &b.group.descriptor.key))
         });
         Ok(Self {
+            control_result: None,
             human_view: Some(human::View {
                 devices: human_devices,
                 discovery: discovery_status,

@@ -4,7 +4,7 @@
 //! another, and keeping them apart is what lets `build.rs` and the tests reuse
 //! the argument definitions without running the program.
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
 /// A unified control plane for programmable keyboards
 #[derive(Debug, Parser)]
@@ -31,7 +31,7 @@ pub enum Command {
         #[command(subcommand)]
         command: DeviceCommand,
     },
-    /// Read endpoint-scoped Caps Lock, Num Lock and Scroll Lock state.
+    /// Observe endpoint indicators or explicitly set scoped host lock state.
     Indicator {
         #[command(subcommand)]
         command: IndicatorCommand,
@@ -60,6 +60,28 @@ pub enum DeviceCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum IndicatorCommand {
+    /// Set host lock state and verify it through the selected context.
+    #[command(
+        after_help = "Examples:\n  kbctl indicator set caps-lock off\n  kbctl indicator set num-lock on --context wayland --device gmmk-pro\nWayland uses native key input and associated kernel LED feedback, not direct LED writes. Console Scroll Lock is unsupported."
+    )]
+    Set {
+        #[arg(value_enum)]
+        lock: LockArg,
+        #[arg(value_enum)]
+        state: StateArg,
+        /// Auto prefers Wayland, then X11, then a checked controlling text console; no error fallback.
+        #[arg(long, value_enum, default_value = "auto")]
+        context: ContextArg,
+        /// Injection-origin device selector (Wayland only); does not request physical LED control.
+        #[arg(long, value_name = "SELECTOR", value_hint = clap::ValueHint::Other)]
+        device: Option<String>,
+        /// Physical input seat metadata (Wayland only).
+        #[arg(long)]
+        seat: Option<String>,
+        /// Disambiguate a discovered input endpoint by current node/sysfs path (Wayland only).
+        #[arg(long)]
+        endpoint: Option<std::path::PathBuf>,
+    },
     /// Query device-grouped kernel indicator state; --verbose shows endpoints.
     Status {
         /// Select a readable device handle (e.g. dygma-defy); --all listing also exposes partial keyboards.
@@ -71,6 +93,29 @@ pub enum IndicatorCommand {
         after_help = "Example: kbctl --json indicator watch\nEndpoints can disagree. Kernel state does not prove physical LED illumination."
     )]
     Watch,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum LockArg {
+    #[value(name = "caps-lock")]
+    Caps,
+    #[value(name = "num-lock")]
+    Num,
+    #[value(name = "scroll-lock")]
+    Scroll,
+}
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum StateArg {
+    On,
+    Off,
+}
+#[derive(Clone, Copy, Debug, ValueEnum)]
+pub enum ContextArg {
+    Auto,
+    Wayland,
+    #[value(name = "x11")]
+    X11,
+    Console,
 }
 
 #[cfg(test)]

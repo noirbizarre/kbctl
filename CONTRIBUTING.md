@@ -304,9 +304,14 @@ not depend on `/dev/input` permissions, a running udev monitor or physical keybo
 ## Host indicators
 
 The [host indicator guide](docs/host-indicators.md) describes endpoint scope, filtered event setup, snapshot fallback,
-ownership admission and lifecycle tests. Keep Linux indicator changes read-only, test ioctl/event behavior through the
+ownership admission and lifecycle tests. Keep the observation collector read-only, test ioctl/event behavior through the
 injected seam, and use temporary private directories for ownership tests. Regular tests must never open physical input
 nodes or depend on root privileges. Preserve discovery's metadata-only boundary.
+
+The separate [host-control operation](docs/host-control.md) admits explicit native key/flag/modifier mutations with fresh
+verification. Test through injected controllers, sysfs-like fixtures and scripted kernels/XKB transports. Preserve the
+closed lock-key whitelist, target-held preflight, release-only partial-submission cleanup, ownership lifetime and explicit
+feedback provenance. Never run control tests against the active desktop or physical input nodes in ordinary validation.
 
 ## CLI integration
 

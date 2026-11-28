@@ -8,6 +8,9 @@ pub(crate) type Result<T> = std::result::Result<T, Error>;
 pub(crate) enum Error {
     #[error(transparent)]
     #[diagnostic(transparent)]
+    Control(#[from] crate::application::control::Error),
+    #[error(transparent)]
+    #[diagnostic(transparent)]
     Runtime(#[from] crate::runtime::RuntimeError),
     #[error(transparent)]
     #[diagnostic(transparent)]
@@ -70,6 +73,10 @@ impl Error {
     }
 
     pub(crate) fn is_broken_pipe(&self) -> bool {
+        // A control endpoint/socket failure is not a downstream stdout consumer choosing to stop.
+        if matches!(self, Self::Control(_)) {
+            return false;
+        }
         // JSON preserves its underlying I/O cause; consumer shutdown is normal for a streaming CLI.
         let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(self);
         while let Some(error) = cause {

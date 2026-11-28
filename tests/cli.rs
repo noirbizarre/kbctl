@@ -54,6 +54,51 @@ fn invalid_commands_and_missing_selectors_have_clap_exit_status() {
     }
 }
 
+#[test]
+fn set_help_and_invalid_lock_state_arguments_are_hardware_free() {
+    kbctl()
+        .args(["indicator", "set", "--help"])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains("caps-lock")
+                .and(predicate::str::contains("--context"))
+                .and(predicate::str::contains("--endpoint")),
+        );
+    for args in [
+        vec!["indicator", "set"],
+        vec!["indicator", "set", "caps", "on"],
+        vec!["indicator", "set", "caps-lock", "toggle"],
+        vec!["indicator", "set", "caps-lock", "on", "extra"],
+    ] {
+        kbctl().args(args).assert().code(2);
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn console_scroll_is_a_structured_operational_failure_before_any_console_access() {
+    let output = kbctl()
+        .args([
+            "--json",
+            "indicator",
+            "set",
+            "scroll-lock",
+            "on",
+            "--context",
+            "console",
+        ])
+        .env_remove("XDG_RUNTIME_DIR")
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["error"]["code"], "kbctl::control::unsupported");
+    assert_eq!(json["error"]["details"]["mutation"], "not_sent");
+    assert!(output.stderr.is_empty());
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn piped_json_setup_failures_are_compact_uncolored_and_actionable() {

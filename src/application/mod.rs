@@ -24,6 +24,7 @@ use crate::{
     state::{StateReader, subscription::ResyncReason},
 };
 
+pub(crate) mod control;
 pub(crate) mod devices;
 pub(crate) mod selectors;
 
@@ -35,6 +36,7 @@ pub(crate) enum Operation {
     Indicators { device: Option<String> },
     Watch,
     Status,
+    SetIndicator(control::Request),
 }
 impl Operation {
     pub(crate) fn name(&self) -> &'static str {
@@ -44,6 +46,7 @@ impl Operation {
             Self::Indicators { .. } => "indicator.status",
             Self::Watch => "indicator.watch",
             Self::Status => "status",
+            Self::SetIndicator(_) => "indicator.set",
         }
     }
     pub(crate) fn collects_indicators(&self) -> bool {

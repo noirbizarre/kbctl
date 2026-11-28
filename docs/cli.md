@@ -1,6 +1,6 @@
 # CLI guide
 
-The read-only CLI runs directly on Linux, with no daemon required. Its application operations compose the existing
+The CLI runs directly on Linux, with no daemon required. Its application operations compose the existing
 input discovery, registry and normalized indicator services. Other operating systems report an unsupported-platform
 diagnostic. Management protocol backends and D-Bus integration are separate work.
 
@@ -11,6 +11,7 @@ kbctl device list
 kbctl device list --all
 kbctl device inspect gmmk-pro
 kbctl indicator status
+kbctl indicator set caps-lock off
 kbctl indicator status --device dygma-defy
 kbctl --verbose indicator status
 kbctl indicator watch
@@ -147,7 +148,15 @@ programmable keyboards.
 ## Indicator scope and ownership
 
 Each endpoint independently reports Caps Lock, Num Lock and Scroll Lock. Endpoints can disagree. Kernel-maintained LED
-state does not establish desktop-global lock state, physical LED illumination or firmware state. There are no writes.
+state does not establish desktop-global lock state, physical LED illumination or firmware state. Status/watch remain
+read-only; explicit host lock setting uses a separate [control operation](host-control.md).
+
+`indicator set <caps-lock|num-lock|scroll-lock> <on|off>` resolves a context, applies at most one mutation and verifies
+fresh readback. Optional --context chooses `auto`, `wayland`, `x11` or `console`. Wayland uses native endpoint key input
+and qualified sysfs feedback; --device/--seat/--endpoint disambiguate its origin and association. X11 uses XKB logical
+locked modifiers, while console supports Caps/Num flags on the active controlling translated text VT. Console Scroll
+is unsupported. These controls do not implement per-device physical LED writes (#36), and a set result is not a promise
+that every compositor-side keyboard state is synchronized. See the control guide for prerequisites and scope.
 
 Default human output gives a separate view for each eligible input attachment, with `on`/`off` only when all applicable
 endpoints have fresh, known and agreeing values. Conflicting known values show `disagreement`. Known readings alongside
@@ -192,7 +201,7 @@ JSON rendering uses
   overflow or an epoch change. Every document contains a full replacement view. When piped, this is NDJSON, flushed
   after each record. Interactive pretty documents span multiple lines.
 
-Every document contains `schema_version: 1`, `command` (for example `device.list`), and `event`. Successful documents
+Every document contains `schema_version: 1`, `command` (for example `device.list`), and `event`. Successful snapshot documents
 contain `cursor`, `time_domain` and `data`. Cursors contain an opaque hex epoch and revision; they order state within a
 running service, not independent CLI invocations. All `*_ms` timestamps are monotonic milliseconds from runtime startup
 in the named `time_domain`, not Unix timestamps. Collections of devices/endpoints/sources are ordered by sysfs path.
@@ -208,6 +217,7 @@ Command data members:
 | `device.inspect` | `inventory`, `discovery`, `device`, `selected_endpoint_id`, `problems` |
 | `indicator.status`, `indicator.watch` | `inventory`, `discovery`, `indicators`, `problems` |
 | `status` | `inventory`, `execution`, `discovery`, `devices`, `indicators`, `management`, `problems` |
+| `indicator.set` | Verified operation receipt (`event: result`): scope, lock, requested/before/observed, mutation, outcome |
 
 `inventory` describes query visibility (`keyboards`, `all_inputs` or `selected_device`), total raw input groups, recognized
 keyboard groups and shown groups. An empty default list can coexist with many non-keyboard inputs. `discovery` separates
@@ -255,11 +265,17 @@ Fatal failures produce `event: "error"` and an `error` object with stable diagno
 Future changes may add fields or enum cases; scripts should select named fields and handle unfamiliar explicit states.
 Incompatible shape or semantic changes require a new schema version.
 
+Control receipts are separate from snapshot documents: they do not carry cursor/time_domain. The receipt's scope includes
+the actual authority and verification kind (`kernel_led_feedback`, `xkb_locked_modifiers`, `console_keyboard_flags`).
+Fatal control errors retain the standard code/message/help and add structured progress under `error.details`; failures
+after possible submission never claim that nothing happened or automatically retry a toggle. An unsupported set is an
+exit-1 failure, unlike a read-only query faithfully reporting unsupported observations with exit 0.
+
 ## Exit status and diagnostics
 
 | Code | Meaning |
 |---|---|
-| 0 | Query completed, including faithfully reported degraded/unsupported/permission-denied observations; or clean watch/pipe shutdown |
+| 0 | Query or verified control completed; queries can faithfully report degraded observations; or clean watch/pipe shutdown |
 | 1 | Fatal initialization, ownership, selection, runtime or output failure |
 | 2 | Invalid command syntax, as reported by Clap |
 

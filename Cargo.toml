@@ -113,3 +113,5 @@ errno = "0.3"
 nix = { version = "0.32", default-features = false, features = ["fs", "ioctl", "user", "poll"] }
 # A self-pipe wakes the synchronous host without doing application work in signal handlers.
 signal-hook = "0.4"
+# Logical X11 lock control without external X tools or a native libX11 dependency.
+x11rb = { version = "0.14", default-features = false, features = ["xkb"] }

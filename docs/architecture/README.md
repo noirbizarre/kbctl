@@ -29,6 +29,8 @@ Issue #38 adds capability-based keyboard/partial/other/unknown classification, q
 metadata, keyboard-first query/collection defaults and complete diagnostic inventory through `device list --all`.
 Issue #39 separates readable model handles from display names and technical identity, with shared collision-aware
 resolution, qualified aliases and an additive JSON migration path.
+Issue #13 adds [explicit host lock control](../host-control.md): native Wayland key input with qualified sysfs feedback,
+XKB logical locked modifiers, and guarded console Caps/Num flags, using shared verified application operations.
 
 ## Goals and boundaries
 

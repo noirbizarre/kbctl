@@ -14,7 +14,8 @@ and mixed evidence remain explicit, with endpoint details available through `--v
 
 Linux `EVIOCGLED` reports the input device's kernel-maintained indicator bitmap. It is **not** proof of physical LED
 illumination, keyboard firmware state or the active desktop input context. No indicator writes, keymap queries, live key
-state queries, input grabs or event injection are implemented here. Indicator control remains issue #13.
+state queries, input grabs or event injection are implemented by this collector. Explicit [host control](host-control.md)
+(#13) uses separate checked control adapters; physical LED control remains #36.
 
 Supported-event and LED-code queries establish support independently of current values. For each of the three locks:
 
