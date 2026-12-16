@@ -40,52 +40,68 @@ Or download a binary for your platform from the
 
 ## Usage
 
+### Find a keyboard
+
+List recognized typing keyboards, then copy a value from the `SELECTOR` column and inspect it:
+
 ```bash
-kbctl --help
 kbctl device list
-kbctl device list --all
-kbctl device inspect gmmk-pro
-kbctl status
-kbctl indicator status
-kbctl indicator status --device dygma-defy
-kbctl indicator set caps-lock off
-kbctl indicator set num-lock on --context wayland --device gmmk-pro
-kbctl --verbose indicator status
-kbctl --json indicator watch
+keyboard=gmmk-pro  # replace with a selector from your list
+kbctl device inspect "$keyboard"
 ```
 
-Copy a readable selector from `device list`; the examples illustrate model handles. Duplicate models get short evidence
-qualifiers, while `--verbose`/inspect show stability limits, qualified aliases and legacy technical IDs. Existing
-`usb-*`/`attachment-*` selectors remain accepted; JSON exposes the new handle separately as `user_selector`.
+The selector is a readable ID for a current keyboard attachment. Use it instead of `/dev/input/event*`,
+which can change when a device reconnects. Selectors based on a unique model or serial can be more stable,
+but twin models may need a qualified selector, and a port-based selector can change when the keyboard moves.
+`device inspect` and `--verbose` show the available aliases and their stability limits. Use `device list --all`
+if you need to find a keypad, partial keyboard or another input device not listed by default.
 
-On Linux, device commands show recognized typing keyboards by default, grouped by attachment with readable
-selectors. `device list --all` includes keypads, macro pads, other input devices and unknown classifications for diagnostics.
-Internal/external placement is shown when supported by platform evidence; virtual typing keyboards are labeled virtual.
-Partials are excluded from defaults but can be explicitly queried with `indicator status --device <selector>`.
-Indicator commands report
-Caps Lock, Num Lock and Scroll Lock per attachment, explicitly exposing disagreement or unavailable endpoint state.
-`indicator set` controls a scoped host lock and verifies readback: native key input plus sysfs feedback on Wayland, XKB
-locked modifiers on X11, or logical Caps/Num flags on an active text console. Console Scroll Lock is unsupported.
-See [host control](docs/host-control.md) for authority selection, permissions, feedback limits and result semantics.
-Use `--verbose` or `device inspect` for diagnostics. JSON remains complete: colored and pretty on supported terminals,
-compact and uncolored when piped. Watch emits an initial snapshot followed by updates until Ctrl-C.
-See the [CLI guide](docs/cli.md) for selector stability/fallbacks, grouping, detail and output contracts.
+### Read endpoint indicators
 
-### Host lock state vs. keyboard LED state
+Check Caps Lock, Num Lock and Scroll Lock across recognized keyboards, or narrow the query to the selector above:
 
-KBCTL distinguishes two related but different things:
+```bash
+kbctl indicator status
+kbctl indicator status --device "$keyboard"
+```
 
-- **Host lock state** is the logical Caps Lock, Num Lock or Scroll Lock state maintained by the operating system.
-  Changing it affects the host and may affect more than one keyboard.
-- **Keyboard LED state** is the physical indicator state reported by, or controllable on, an individual keyboard.
-  It belongs to that device and can differ from the host's logical state.
+These are the kernel-reported values for the selected input endpoints. Disagreement and unavailable values are
+shown rather than treated as off. They do not prove that a physical LED is lit or report the desktop's logical
+lock state. Use `kbctl status` for a combined device and indicator summary.
 
-These states often stay synchronized, but they are not interchangeable. A command that changes the host lock state does
-not necessarily target a particular keyboard's LED, and changing a device LED does not necessarily change the host's
-logical lock state. KBCTL keeps the two operations separate so scripts and desktop widgets can choose the intended
-behavior explicitly. Per-device LED control with `get`, `set` and `toggle` is tracked in
-[issue #36](https://github.com/noirbizarre/kbctl/issues/36); host lock-state control is implemented separately through
-`indicator set` ([#13](https://github.com/noirbizarre/kbctl/issues/13)).
+### Change a host lock
+
+Set an explicit logical lock state in the selected host context:
+
+```bash
+kbctl indicator set caps-lock off
+kbctl indicator set num-lock on --context wayland --device "$keyboard"
+```
+
+The first command selects a context automatically. In the Wayland example, `--device` selects the input origin,
+not a physical LED to write. Other keyboards can reflect the host's new state. Console Scroll Lock is
+unsupported. See [host lock control](docs/host-control.md) for context selection and verification limits.
+
+A desktop widget could display an indicator readout and use a per-keyboard LED toggle on click. Direct LED
+control, including `toggle`, is [planned](https://github.com/noirbizarre/kbctl/issues/36). There is no
+`kbctl indicator toggle` command today.
+
+### Watch changes
+
+Start with the current indicator snapshot and see updates until you press Ctrl-C:
+
+```bash
+kbctl indicator watch
+```
+
+For a script, pipe `--json` output. It emits one complete snapshot or update per line (NDJSON):
+
+```bash
+kbctl --json indicator watch | jq --unbuffered -c .
+```
+
+Stop a running watch before setting a host lock in another process. See the [CLI guide](docs/cli.md) for full
+command syntax, selectors, output formats and exit codes.
 
 ## Contributing
 
