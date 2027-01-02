@@ -11,8 +11,9 @@ use thiserror::Error;
 use super::{
     connection::{AttachmentToken, ConnectionState, OperationToken, TransportKind},
     identity::{
-        BackendSessionId, ComponentId, EndpointId, HostGeneration, HostSourceId, InputDeviceId,
-        InputEndpointId, InterfaceId, KeyboardId, MembershipGeneration, PhysicalDeviceId,
+        BackendSessionId, ComponentId, EndpointId, HardwareDeviceId, HostGeneration, HostSourceId,
+        InputDeviceId, InputEndpointId, InterfaceId, KeyboardId, MembershipGeneration,
+        PhysicalDeviceId,
     },
     observation::{DeviceField, HostLock, MeasurementTime, NamespacedId, Observation, StatusValue},
     time::{IngressOrigin, Timestamp},
@@ -353,6 +354,8 @@ pub(crate) enum RecordKey {
     InputDevice(InputDeviceId),
     InputEndpoint(InputEndpointId),
     InputDiscovery,
+    HardwareDevice(HardwareDeviceId),
+    HardwareDiscovery,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum StateRecord {
@@ -400,6 +403,8 @@ pub(crate) enum StateRecord {
     InputDevice(Box<super::input::InputDevice>),
     InputEndpoint(Box<super::input::InputEndpoint>),
     InputDiscovery(super::input::DiscoveryStatus),
+    HardwareDevice(Box<super::hardware::HardwareDevice>),
+    HardwareDiscovery(super::input::DiscoveryStatus),
 }
 impl StateRecord {
     pub(crate) fn key(&self) -> RecordKey {
@@ -417,6 +422,8 @@ impl StateRecord {
             Self::InputDevice(device) => RecordKey::InputDevice(device.id),
             Self::InputEndpoint(endpoint) => RecordKey::InputEndpoint(endpoint.id),
             Self::InputDiscovery(_) => RecordKey::InputDiscovery,
+            Self::HardwareDevice(device) => RecordKey::HardwareDevice(device.id),
+            Self::HardwareDiscovery(_) => RecordKey::HardwareDiscovery,
         }
     }
 }

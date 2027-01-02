@@ -32,35 +32,70 @@ fn endpoint_checks(
     endpoint: &Endpoint,
     view: &DiscoveryView<'_>,
 ) -> Vec<PredicateCheck> {
+    let number = view
+        .interfaces()
+        .find(|interface| Some(interface.id()) == endpoint.interface())
+        .and_then(|interface| interface.usb_number());
+    channel_checks(selector, endpoint.transport(), number, endpoint.hid())
+}
+
+pub(super) fn channel_checks(
+    selector: &EndpointSelector,
+    transport: TransportKind,
+    number: Option<u8>,
+    collections: &[HidMetadata],
+) -> Vec<PredicateCheck> {
     let mut checks = vec![check(
         Fact::Transport(selector.transport),
-        Some(Fact::Transport(endpoint.transport())),
+        Some(Fact::Transport(transport)),
     )];
-    if let Some(number) = selector.interface_number {
-        let observed = view
-            .interfaces()
-            .find(|interface| Some(interface.id()) == endpoint.interface())
-            .and_then(|interface| interface.usb_number());
+    if let Some(expected) = selector.interface_number {
         checks.push(check(
-            Fact::Interface(number),
-            observed.map(Fact::Interface),
+            Fact::Interface(expected),
+            number.map(Fact::Interface),
         ));
     }
-    // Usage facts belong to this collection, not an existential match against
-    // any sibling interface or collection that happens to share the physical unit.
-    if let Some(page) = selector.hid.usage_page {
-        checks.push(check(
-            Fact::UsagePage(page),
-            endpoint.hid().usage_page.map(Fact::UsagePage),
-        ));
-    }
-    if let Some(usage) = selector.hid.usage {
-        checks.push(check(
-            Fact::Usage(usage),
-            endpoint.hid().usage.map(Fact::Usage),
-        ));
-    }
+    checks.extend(collection_checks(&selector.hid, collections));
     checks
+}
+
+/// Every usage fact must come from one collection: a usage page from one and a usage
+/// from its sibling on the same node would match a collection that does not exist.
+fn collection_checks(selector: &HidMetadata, collections: &[HidMetadata]) -> Vec<PredicateCheck> {
+    let assess = |hid: &HidMetadata| {
+        let mut checks = Vec::new();
+        if let Some(page) = selector.usage_page {
+            checks.push(check(
+                Fact::UsagePage(page),
+                hid.usage_page.map(Fact::UsagePage),
+            ));
+        }
+        if let Some(usage) = selector.usage {
+            checks.push(check(Fact::Usage(usage), hid.usage.map(Fact::Usage)));
+        }
+        checks
+    };
+    let count = |checks: &[PredicateCheck], verdict| {
+        checks
+            .iter()
+            .filter(|check| check.verdict() == verdict)
+            .count()
+    };
+    // Without a full match, report the closest collection, and prefer an unknown fact over a contradiction.
+    let rank = |checks: &[PredicateCheck]| {
+        (
+            count(checks, Verdict::Satisfied),
+            count(checks, Verdict::Missing),
+        )
+    };
+    let mut best: Option<Vec<PredicateCheck>> = None;
+    for checks in collections.iter().map(assess) {
+        // Strictly greater keeps the first of equal collections, so the result follows descriptor order.
+        if best.as_ref().is_none_or(|best| rank(&checks) > rank(best)) {
+            best = Some(checks);
+        }
+    }
+    best.unwrap_or_else(|| assess(&HidMetadata::default()))
 }
 
 fn roles(reference: &ProtocolReference, view: &DiscoveryView<'_>) -> Vec<RoleAssessment> {
@@ -178,10 +213,12 @@ fn evidence_holds(evidence: &MatchEvidence, view: &DiscoveryView<'_>) -> bool {
             .any(|endpoint| endpoint.transport() == *kind),
         MatchEvidence::HidUsagePage(page) => view
             .endpoints()
-            .any(|endpoint| endpoint.hid().usage_page == Some(*page)),
+            .flat_map(|endpoint| endpoint.hid())
+            .any(|hid| hid.usage_page == Some(*page)),
         MatchEvidence::HidUsage(usage) => view
             .endpoints()
-            .any(|endpoint| endpoint.hid().usage == Some(*usage)),
+            .flat_map(|endpoint| endpoint.hid())
+            .any(|hid| hid.usage == Some(*usage)),
     }
 }
 

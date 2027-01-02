@@ -42,6 +42,19 @@ paths remain accepted for transient inspection, for example `kbctl device inspec
 persistent selectors. Full display names and process-local runtime IDs are not accepted as selectors.
 Missing or ambiguous selection is an actionable error rather than selecting the first match.
 
+### USB and HID hardware
+
+Device commands also show [USB and HID hardware](hardware-discovery.md):
+
+- `device list` adds a section for recognized keyboards that have no input device, for example a keyboard that exposes
+  only a serial port. It also names the recognized keyboards with interfaces that the current user may not open.
+- `device list --all` adds the other USB and HID hardware. Hubs appear only in the JSON output.
+- `device inspect` shows the interfaces, device nodes, HID collections, permissions and registry evidence. It accepts a
+  `/dev/hidraw*` or `/dev/ttyACM*` path, for example `kbctl device inspect /dev/hidraw0`. If the node belongs to an input
+  device, the command shows that input device and its hardware together.
+
+Hardware without an input device has no readable handle. Use its `usb-*` or `attachment-*` selector, or a path.
+
 ### Keyboard classification and placement
 
 Classification is deterministic discovery/domain logic, independent of names and vendor lists:
@@ -223,10 +236,10 @@ Command data members:
 
 | Command | Data |
 |---|---|
-| `device.list` | `inventory`, `discovery`, `devices`, `problems` |
-| `device.inspect` | `inventory`, `discovery`, `device`, `selected_endpoint_id`, `problems` |
+| `device.list` | `inventory`, `discovery`, `hardware_discovery`, `devices`, `hardware`, `problems` |
+| `device.inspect` | `inventory`, `discovery`, `hardware_discovery`, `device`, `hardware`, `selected_endpoint_id`, `problems` |
 | `indicator.status`, `indicator.watch` | `inventory`, `discovery`, `indicators`, `problems` |
-| `status` | `inventory`, `execution`, `discovery`, `devices`, `indicators`, `management`, `problems` |
+| `status` | `inventory`, `execution`, `discovery`, `hardware_discovery`, `devices`, `indicators`, `management`, `problems` |
 | `indicator.set` | Verified operation receipt (`event: result`): scope, lock, requested/before/observed, mutation, outcome |
 
 `inventory` describes query visibility (`keyboards`, `all_inputs` or `selected_device`), total raw input groups, recognized
@@ -237,6 +250,14 @@ with discovery health. Each source has endpoint locators, scope, availability an
 `caps_lock`, `num_lock`, `scroll_lock`. Field reports retain provenance, sequence, validity and freshness deadlines.
 `problems` preserves collector diagnostics, including initialization/fallback warnings; it describes the most recent
 host turn (all initial collection turns for a one-shot query). Continuing source/metadata failures also live in state.
+
+`hardware` contains USB and HID hardware records: an array for `device.list`, and one record or null for `device.inspect`.
+`device` is null when the inspected hardware has no input device. `hardware_discovery` has the same shape as `discovery`.
+Each record has `usb`, `hid`, `serial`, `identification`, `evidence` and `interfaces`; `input_device_id`, `physical_id`
+and `keyboard_id` are null when there is no association. Each interface lists its `channels` with `transport` (`hid` or
+`usb_serial`), `devnode`, `collections`, `registry_candidates` and `access`. `access.state` is `accessible`, `denied`,
+`node_missing` or `unknown`, and a denied channel includes the diagnostic under `access.problem`. An input device refers
+to its hardware through `hardware_id`. `inventory.total_hardware` counts all discovered hardware, including hubs.
 
 Device records include separate `display_name`, readable `user_selector`, and legacy `selector` metadata (`id`, `kind`,
 `verification`, `ambiguous`, `fallback`, `fallback_ambiguous`, `reason`) and `grouping`.

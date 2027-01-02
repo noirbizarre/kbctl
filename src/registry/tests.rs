@@ -109,7 +109,7 @@ fn spec(
             .map(|(index, channel)| EndpointSpec {
                 interface: channel.interface_number.map(|number| indexes[&number]),
                 transport: channel.transport,
-                hid: channel.hid,
+                hid: vec![channel.hid],
                 locator: EndpointLocator::new(format!("synthetic-{index}")).unwrap(),
             })
             .collect(),
@@ -1090,7 +1090,7 @@ fn malformed_registry_declarations_are_rejected_before_any_matching() {
 fn contradictory_model_transport_metadata_fails_without_publishing_partial_hardware() {
     let mut topology = Topology::new();
     let mut unit = spec(Some(USB), None, vec![serial_channel(None)]);
-    unit.endpoints[0].hid.usage_page = Some(0);
+    unit.endpoints[0].hid[0].usage_page = Some(0);
     assert!(matches!(
         topology.add_physical_device(None, unit),
         Err(crate::model::ModelError::UnexpectedHidMetadata { index: 0 })

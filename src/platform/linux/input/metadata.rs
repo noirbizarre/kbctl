@@ -68,8 +68,8 @@ impl Reader for SystemMetadata {
 }
 
 pub(crate) struct Collector<R> {
-    reader: R,
-    sys: PathBuf,
+    pub(in crate::platform::linux) reader: R,
+    pub(in crate::platform::linux) sys: PathBuf,
     word_bits: Option<u32>,
 }
 impl<R: Reader> Collector<R> {
@@ -80,7 +80,7 @@ impl<R: Reader> Collector<R> {
             word_bits,
         }
     }
-    fn text(&self, path: &Path) -> Metadata<String> {
+    pub(in crate::platform::linux) fn text(&self, path: &Path) -> Metadata<String> {
         match self.reader.read(path) {
             Ok(bytes) if bytes.len() > 4096 => Metadata::Failed(invalid(
                 path,
@@ -105,7 +105,35 @@ impl<R: Reader> Collector<R> {
             Err(error) => Metadata::Failed(problem(path, "read metadata", &error)),
         }
     }
-    fn hex(&self, path: &Path) -> Metadata<u16> {
+    /// Reads the node name that the kernel advertises for a class device.
+    pub(in crate::platform::linux) fn devnode(&self, path: &Path) -> Metadata<PathBuf> {
+        match self.text(&path.join("uevent")) {
+            Metadata::Known(text) => text
+                .lines()
+                .find_map(|line| line.strip_prefix("DEVNAME="))
+                .map(|name| {
+                    let name = Path::new(name);
+                    // Kernel metadata should be relative; malformed enrichment must not escape the device tree.
+                    if !name.as_os_str().is_empty()
+                        && name
+                            .components()
+                            .all(|part| matches!(part, std::path::Component::Normal(_)))
+                    {
+                        Metadata::Known(Path::new("/dev").join(name))
+                    } else {
+                        Metadata::Failed(invalid(
+                            path,
+                            "decode advertised device locator",
+                            ProblemKind::Malformed,
+                        ))
+                    }
+                })
+                .unwrap_or(Metadata::Missing),
+            Metadata::Failed(problem) => Metadata::Failed(problem),
+            Metadata::Missing => Metadata::Missing,
+        }
+    }
+    pub(in crate::platform::linux) fn hex(&self, path: &Path) -> Metadata<u16> {
         match self.text(path) {
             Metadata::Known(text) => u16::from_str_radix(text.trim(), 16)
                 .map(Metadata::Known)
@@ -138,7 +166,10 @@ impl<R: Reader> Collector<R> {
             Metadata::Missing => Metadata::Missing,
         }
     }
-    fn usb_parent(&self, input: &Path) -> Result<Option<PathBuf>, Problem> {
+    pub(in crate::platform::linux) fn usb_parent(
+        &self,
+        input: &Path,
+    ) -> Result<Option<PathBuf>, Problem> {
         for parent in input
             .ancestors()
             .skip(1)
@@ -256,31 +287,7 @@ impl<R: Reader> Collector<R> {
             incarnation: Some(before.clone()),
             group: group.key.clone(),
             group_confirmed,
-            devnode: match self.text(&path.join("uevent")) {
-                Metadata::Known(text) => text
-                    .lines()
-                    .find_map(|line| line.strip_prefix("DEVNAME="))
-                    .map(|name| {
-                        let name = Path::new(name);
-                        // Kernel metadata should be relative; malformed enrichment must not escape the device tree.
-                        if !name.as_os_str().is_empty()
-                            && name
-                                .components()
-                                .all(|part| matches!(part, std::path::Component::Normal(_)))
-                        {
-                            Metadata::Known(Path::new("/dev").join(name))
-                        } else {
-                            Metadata::Failed(invalid(
-                                &path,
-                                "decode advertised device locator",
-                                ProblemKind::Malformed,
-                            ))
-                        }
-                    })
-                    .unwrap_or(Metadata::Missing),
-                Metadata::Failed(problem) => Metadata::Failed(problem),
-                Metadata::Missing => Metadata::Missing,
-            },
+            devnode: self.devnode(&path),
             name: self.text(&input.join("name")),
             physical_path: self.text(&input.join("phys")),
             unique_name: self.text(&input.join("uniq")),

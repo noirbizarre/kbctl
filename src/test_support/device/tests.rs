@@ -98,10 +98,10 @@ fn controller_children_and_hid_collections_are_not_additional_physical_keyboards
             interface: Some(0),
             transport: TransportKind::Hid,
             locator: EndpointLocator::new(format!("collection-{usage}")).unwrap(),
-            hid: HidMetadata {
+            hid: vec![HidMetadata {
                 usage_page: Some(0xff00),
                 usage: Some(usage),
-            },
+            }],
         })
         .collect();
     let fixture = DeviceBuilder::new()

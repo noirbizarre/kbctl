@@ -17,7 +17,8 @@ The [CLI](../cli.md) consumes normalized input/indicator snapshots. No identifie
 
 Issue #8 adds optional exact `AdvertisedSerial` metadata to physical units and partial `HidMetadata` usage page/usage
 facts to addressable HID endpoints. Advertised serial is independent from verified identity evidence; missing serial
-is valid. Usage facts belong to that endpoint's collection, not every collection sharing its USB interface. HID facts
+is valid. An endpoint is one device node and lists every top-level collection of that node, so one node never becomes two
+endpoints. Usage facts belong to their own collection, not to every collection sharing its USB interface. HID facts
 on serial transports are rejected. Display names remain independent from discovery matching.
 
 A physical device can have zero or more interfaces, endpoints and recognized components. An interface can have

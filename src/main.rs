@@ -10,6 +10,7 @@ mod application;
 mod backends;
 mod cli;
 mod error;
+mod hardware;
 mod indicators;
 mod input;
 mod model;

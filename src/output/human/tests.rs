@@ -40,7 +40,7 @@ fn ordinary_listing_is_a_handful_of_lines_without_kernel_capability_dumps() {
     let document = document(devices(), Operation::Devices);
     let output = text(&document, false, 140, false);
     assert!(output.starts_with("NAME"));
-    assert!(output.lines().count() <= 5);
+    assert!(output.lines().count() <= 6);
     assert!(output.contains("Synthetic keyboard"));
     assert!(output.contains("SELECTOR"));
     assert!(output.contains("synthetic-keyboard--"));
@@ -190,4 +190,73 @@ fn all_input_rows_describe_non_keyboard_controls_without_promoting_them() {
         crate::input::classification::classify(&endpoint.input_properties, &endpoint.capabilities);
     let output = text(&document(fixture, Operation::AllDevices), false, 100, false);
     insta::assert_snapshot!("all_input_control", output);
+}
+
+#[test]
+fn every_footer_follows_one_blank_line_and_marks_commands_with_color_instead_of_quotes() {
+    for operation in [
+        Operation::Devices,
+        Operation::AllDevices,
+        Operation::Indicators { device: None },
+        Operation::Watch,
+        Operation::Status,
+    ] {
+        for detail in [false, true] {
+            let document = document(devices(), operation.clone());
+            let plain = text(&document, detail, 100, false);
+            let (body, footer) = plain.rsplit_once("\n\n").unwrap();
+            assert!(footer.contains("Readable handles are"), "{operation:?}");
+            assert!(!body.contains("Readable handles are"), "{operation:?}");
+            assert!(!plain.contains('`'));
+            let colored = text(&document, detail, 100, true);
+            assert!(colored.contains("\u{1b}[36m--verbose\u{1b}[0m"));
+            assert_eq!(console::strip_ansi_codes(&colored), plain);
+        }
+    }
+}
+
+#[test]
+fn long_device_names_are_complete_at_every_width() {
+    let name = "A keyboard name that is much longer than twenty-four columns";
+    let mut fixture = devices();
+    for endpoint in &mut fixture.endpoints {
+        endpoint.name = Metadata::Known(name.into());
+    }
+    for operation in [
+        Operation::Devices,
+        Operation::AllDevices,
+        Operation::Indicators { device: None },
+    ] {
+        let document = document(fixture.clone(), operation);
+        for width in [20, 80, 200] {
+            let output = text(&document, false, width, false);
+            assert_eq!(output.matches(name).count(), 2);
+        }
+    }
+}
+
+#[test]
+fn every_header_is_followed_by_one_blank_line_before_the_details() {
+    let line = |operation, index: usize| {
+        let output = text(&document(scan(), operation), false, 100, false);
+        assert!(!output.contains("\n\n\n"));
+        output.lines().nth(index).unwrap().to_owned()
+    };
+    let inspect = || Operation::Inspect("/dev/input/event0".into());
+    assert!(line(inspect(), 0).contains("(synthetic-keyboard)"));
+    assert_eq!(line(inspect(), 1), "");
+    assert_eq!(line(inspect(), 2), "Identity evidence");
+    assert!(line(Operation::Status, 2).contains("Management"));
+    assert_eq!(line(Operation::Status, 3), "");
+    assert!(line(Operation::Status, 4).contains("(synthetic-keyboard)"));
+    assert!(line(Operation::Watch, 0).contains("Indicators (snapshot)"));
+    assert_eq!(line(Operation::Watch, 1), "");
+
+    let mut degraded = scan();
+    degraded.problems.push(failure());
+    let output = text(&document(degraded, Operation::Devices), false, 100, false);
+    let lines: Vec<_> = output.lines().collect();
+    assert!(lines[0].contains("Discovery: degraded"));
+    assert_eq!(lines[1], "");
+    assert!(lines[2].starts_with("NAME"));
 }

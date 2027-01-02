@@ -150,7 +150,7 @@ pub(crate) struct Endpoint {
     transport: TransportKind,
     locator: EndpointLocator,
     connection: Connection,
-    hid: HidMetadata,
+    hid: Vec<HidMetadata>,
 }
 
 impl Endpoint {
@@ -172,12 +172,14 @@ impl Endpoint {
     pub(crate) fn state(&self) -> ConnectionState {
         self.connection.state()
     }
-    pub(crate) fn hid(&self) -> HidMetadata {
-        self.hid
+    /// One device node can carry several top-level collections. They stay on one
+    /// endpoint so that two leases can never be issued for the same node.
+    pub(crate) fn hid(&self) -> &[HidMetadata] {
+        &self.hid
     }
 }
 
-/// Facts about this addressable HID collection, never borrowed from another
+/// Facts about one top-level HID collection, never borrowed from another
 /// collection on the same USB interface. Partial discovery stays explicit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct HidMetadata {
@@ -218,28 +220,28 @@ impl Component {
 
 /// References in specifications are local indexes, so assembly cannot accidentally
 /// bind a channel or parent to a record from a different physical device.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct InterfaceSpec {
     pub(crate) name: Option<DisplayName>,
     pub(crate) usb_number: Option<u8>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EndpointSpec {
     pub(crate) interface: Option<usize>,
     pub(crate) transport: TransportKind,
     pub(crate) locator: EndpointLocator,
-    pub(crate) hid: HidMetadata,
+    pub(crate) hid: Vec<HidMetadata>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ComponentSpec {
     pub(crate) name: Option<DisplayName>,
     pub(crate) kind: ComponentKind,
     pub(crate) parent: Option<usize>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PhysicalDeviceSpec {
     pub(crate) name: Option<DisplayName>,
     pub(crate) identity: HardwareIdentity,
@@ -251,7 +253,8 @@ pub(crate) struct PhysicalDeviceSpec {
 }
 
 impl PhysicalDeviceSpec {
-    fn validate(&self) -> Result<()> {
+    /// Discovery checks this before staging, so one malformed device cannot block a whole scan.
+    pub(crate) fn validate(&self) -> Result<()> {
         let mut usb_numbers = BTreeSet::new();
         for interface in &self.interfaces {
             if let Some(number) = interface.usb_number
@@ -261,7 +264,12 @@ impl PhysicalDeviceSpec {
             }
         }
         for (index, endpoint) in self.endpoints.iter().enumerate() {
-            if endpoint.transport != TransportKind::Hid && endpoint.hid != HidMetadata::default() {
+            if endpoint.transport != TransportKind::Hid
+                && endpoint
+                    .hid
+                    .iter()
+                    .any(|hid| *hid != HidMetadata::default())
+            {
                 return Err(ModelError::UnexpectedHidMetadata { index });
             }
             if let Some(index) = endpoint.interface

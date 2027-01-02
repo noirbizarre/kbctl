@@ -52,6 +52,12 @@ impl Operation {
     pub(crate) fn collects_indicators(&self) -> bool {
         matches!(self, Self::Indicators { .. } | Self::Watch | Self::Status)
     }
+    pub(crate) fn collects_hardware(&self) -> bool {
+        matches!(
+            self,
+            Self::Devices | Self::AllDevices | Self::Inspect(_) | Self::Status
+        )
+    }
 }
 
 pub(crate) struct Application<S: Source, O: Opener> {
@@ -225,5 +231,7 @@ fn execute_inner(
     Ok(())
 }
 
+#[cfg(test)]
+mod hardware_tests;
 #[cfg(test)]
 mod tests;

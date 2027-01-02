@@ -4,10 +4,12 @@ use crate::{
     error::{Error, Result},
     input::classification::{self, Admission, CollectionScope},
     model::{
-        identity::{Identification, InputEndpointId},
+        hardware::HardwareDevice,
+        identity::{Identification, InputDeviceId, InputEndpointId, KeyboardId},
         input::*,
         observation::{HostLock, Observation},
         state::*,
+        topology::UsbIds,
     },
 };
 use serde::Serialize;
@@ -208,13 +210,29 @@ impl DeviceView {
     }
 }
 
+/// A USB or HID device, which can exist without any input node.
+#[derive(Clone, Debug)]
+pub(crate) struct HardwareView {
+    pub(crate) device: HardwareDevice,
+    pub(crate) name: String,
+    pub(crate) selector: Selector,
+    /// The input group at the same live USB device, when there is one.
+    pub(crate) input: Option<InputDeviceId>,
+    pub(crate) keyboard: Option<KeyboardId>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Catalog {
     pub(crate) devices: Vec<DeviceView>,
+    pub(crate) hardware: Vec<HardwareView>,
 }
 pub(crate) struct Selection<'a> {
     pub(crate) device: &'a DeviceView,
     pub(crate) endpoint: Option<InputEndpointId>,
+}
+pub(crate) enum Target<'a> {
+    Input(Selection<'a>),
+    Hardware(&'a HardwareView),
 }
 impl Catalog {
     pub(crate) fn new(snapshot: &Snapshot) -> Self {
@@ -316,7 +334,12 @@ impl Catalog {
             devices.push(DeviceView {
                 group: group.as_ref().clone(),
                 name,
-                selector: selector(group, &hash),
+                selector: selector(
+                    &group.descriptor.key,
+                    &group.descriptor.usb,
+                    &group.descriptor.serial,
+                    &hash,
+                ),
                 // Filled inventory-wide before the catalog is exposed; aliases require all groups to detect ambiguity.
                 user_selector: UserSelector::default(),
                 grouping,
@@ -348,7 +371,82 @@ impl Catalog {
             (&a.selector.id, &a.group.descriptor.key)
                 .cmp(&(&b.selector.id, &b.group.descriptor.key))
         });
-        Self { devices }
+        let hardware = hardware(snapshot, &devices, &hash);
+        Self { devices, hardware }
+    }
+
+    /// Input devices keep priority, so every selector that worked before hardware discovery
+    /// still selects the same device.
+    pub(crate) fn inspect(&self, query: &Path) -> Result<Target<'_>> {
+        let error = match self.resolve(query, true) {
+            Ok(selection) => return Ok(Target::Input(selection)),
+            Err(error) => error,
+        };
+        let Error::Selection {
+            selector,
+            matches: 0,
+            candidates,
+        } = error
+        else {
+            return Err(error);
+        };
+        let found: Vec<_> =
+            self.hardware
+                .iter()
+                .filter(|view| {
+                    query.to_str().is_some_and(|text| {
+                        text == view.selector.id || text == view.selector.fallback
+                    }) || view.device.descriptor.located_at(query)
+                })
+                .collect();
+        if let [view] = found.as_slice() {
+            return Ok(
+                match self
+                    .devices
+                    .iter()
+                    .find(|device| Some(device.group.id) == view.input)
+                {
+                    // A hidraw path leads to the keyboard that owns it, with its input details.
+                    Some(device) => Target::Input(Selection {
+                        device,
+                        endpoint: None,
+                    }),
+                    None => Target::Hardware(view),
+                },
+            );
+        }
+        let extra = self.hardware.iter().filter(|view| {
+            if found.is_empty() {
+                view.input.is_none() && view.keyboard.is_some()
+            } else {
+                found.iter().any(|other| other.device.id == view.device.id)
+            }
+        });
+        Err(Error::Selection {
+            selector,
+            matches: found.len(),
+            candidates: (if found.is_empty() {
+                Some(candidates)
+            } else {
+                None
+            })
+            .into_iter()
+            .filter(|text| !text.is_empty())
+            .chain(extra.map(|view| {
+                format!(
+                    "  {}: {} (locator: {})",
+                    printable(&view.name),
+                    if view.selector.ambiguous {
+                        &view.selector.fallback
+                    } else {
+                        &view.selector.id
+                    },
+                    printable(&view.device.descriptor.key.0.to_string_lossy())
+                )
+            }))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        })
     }
 
     pub(crate) fn set_collection_scope(&mut self, scope: CollectionScope) {
@@ -423,17 +521,81 @@ fn printable(text: &str) -> String {
     text.chars().flat_map(|c| c.escape_debug()).collect()
 }
 
-fn selector(group: &InputDevice, hash: &impl Fn(&[u8]) -> String) -> Selector {
-    let path = group.descriptor.key.0.as_os_str().as_encoded_bytes();
+fn hardware(
+    snapshot: &Snapshot,
+    inputs: &[DeviceView],
+    hash: &impl Fn(&[u8]) -> String,
+) -> Vec<HardwareView> {
+    let mut views: Vec<_> = snapshot
+        .records
+        .values()
+        .filter_map(|record| match record.as_ref() {
+            StateRecord::HardwareDevice(device) => Some(device.as_ref()),
+            _ => None,
+        })
+        .map(|device| {
+            let descriptor = &device.descriptor;
+            let name = [
+                descriptor.model_label.as_ref(),
+                descriptor.product.known(),
+                descriptor.hid.as_ref().and_then(|hid| hid.name.as_ref()),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|name| !name.trim().is_empty())
+            .cloned()
+            .unwrap_or_else(|| "Unnamed device".into());
+            HardwareView {
+                name,
+                selector: selector(&descriptor.key, &descriptor.usb, &descriptor.serial, hash),
+                // Both scans use the USB device's sysfs path as key, so equality means the same device.
+                input: inputs
+                    .iter()
+                    .find(|input| input.group.descriptor.key == descriptor.key)
+                    .map(|input| input.group.id),
+                keyboard: device.physical.and_then(|physical| {
+                    match snapshot
+                        .records
+                        .get(&RecordKey::Physical(physical))?
+                        .as_ref()
+                    {
+                        StateRecord::Physical { keyboard, .. } => Some(*keyboard),
+                        _ => None,
+                    }
+                }),
+                device: device.clone(),
+            }
+        })
+        .collect();
+    let mut counts = BTreeMap::<String, usize>::new();
+    for view in &views {
+        // One device has the same value twice when its serial is missing; that is not ambiguity.
+        for id in BTreeSet::from([&view.selector.id, &view.selector.fallback]) {
+            *counts.entry(id.clone()).or_default() += 1;
+        }
+    }
+    for view in &mut views {
+        view.selector.ambiguous = counts[&view.selector.id] > 1;
+        view.selector.fallback_ambiguous = counts[&view.selector.fallback] > 1;
+    }
+    views.sort_by(|a, b| a.device.descriptor.key.cmp(&b.device.descriptor.key));
+    views
+}
+
+fn selector(
+    key: &DiscoveryKey,
+    usb: &Metadata<UsbIds>,
+    serial: &Metadata<String>,
+    hash: &impl Fn(&[u8]) -> String,
+) -> Selector {
+    let path = key.0.as_os_str().as_encoded_bytes();
     let fallback = format!(
         "attachment-{}",
         hash(&encode(b"kbctl/selector/v1/attachment", &[path]))
     );
-    let identity = group
-        .descriptor
-        .usb
+    let identity = usb
         .known()
-        .zip(group.descriptor.serial.known())
+        .zip(serial.known())
         .filter(|(_, serial)| !serial.trim().is_empty());
     let (id, kind, verification, reason) = if let Some((usb, serial)) = identity {
         let encoded = encode(
