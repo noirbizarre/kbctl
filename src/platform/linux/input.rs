@@ -13,10 +13,13 @@ use std::{
 use udev::AsRaw;
 
 mod metadata;
-pub(crate) use metadata::{Collector, SystemMetadata};
+pub(crate) use metadata::{Collector, Reader, SystemMetadata};
+
+type Hardware = super::hardware::Collector<SystemMetadata, fn(&Path) -> io::Result<()>>;
 
 pub(crate) struct LinuxSource {
     metadata: Collector<SystemMetadata>,
+    hardware: Option<Hardware>,
     monitor: Option<udev::MonitorSocket>,
     generation: u64,
 }
@@ -24,8 +27,21 @@ impl LinuxSource {
     pub(crate) fn new() -> Self {
         Self {
             metadata: Collector::new(SystemMetadata, "/sys".into(), kernel_word_bits()),
+            hardware: None,
             monitor: None,
             generation: 0,
+        }
+    }
+    /// Also scans and monitors USB, HID and USB serial hardware. Indicator and control
+    /// operations do not need it, and should not wake up for unrelated USB events.
+    pub(crate) fn with_hardware() -> Self {
+        Self {
+            hardware: Some(Hardware::new(
+                SystemMetadata,
+                "/sys".into(),
+                super::hardware::probe,
+            )),
+            ..Self::new()
         }
     }
     /// A host must discard this registration when its generation changes; raw FDs can be reused.
@@ -79,11 +95,24 @@ impl Source for LinuxSource {
                 ProblemKind::Monitor,
             )
         })?;
-        let monitor = udev::MonitorBuilder::new()
-            .and_then(|builder| builder.match_subsystem("input"))
+        // udev delivers an event that matches any of these subsystems.
+        let subsystems: &[&str] = if self.hardware.is_some() {
+            &["input", "usb", "hidraw", "tty"]
+        } else {
+            &["input"]
+        };
+        let monitor = subsystems
+            .iter()
+            .fold(udev::MonitorBuilder::new(), |builder, subsystem| {
+                builder.and_then(|builder| builder.match_subsystem(subsystem))
+            })
             .and_then(|builder| builder.listen())
             .map_err(|error| {
-                problem(Path::new("udev monitor"), "enable input monitoring", &error)
+                problem(
+                    Path::new("udev monitor"),
+                    "enable device monitoring",
+                    &error,
+                )
             })?;
         self.generation = generation;
         self.monitor = Some(monitor);
@@ -126,6 +155,9 @@ impl Source for LinuxSource {
     }
     fn scan(&mut self) -> Scan {
         self.metadata.scan()
+    }
+    fn scan_hardware(&mut self) -> Option<crate::model::hardware::Scan> {
+        self.hardware.as_ref().map(Hardware::scan)
     }
 }
 

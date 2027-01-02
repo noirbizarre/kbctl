@@ -32,7 +32,11 @@ pub(super) struct Inventory {
     started: bool,
 }
 
-fn same_instance(old: &Option<Incarnation>, new: &Option<Incarnation>, continuous: bool) -> bool {
+pub(super) fn same_instance(
+    old: &Option<Incarnation>,
+    new: &Option<Incarnation>,
+    continuous: bool,
+) -> bool {
     match (old, new) {
         (Some(a), Some(b)) => a == b,
         _ => continuous,
@@ -180,6 +184,22 @@ impl Inventory {
         next.groups = groups;
         next.endpoints = endpoints;
         Ok(next)
+    }
+
+    /// Fills only absent or retired associations, so an explicit one is never replaced.
+    pub(super) fn associate(
+        &mut self,
+        topology: &Topology,
+        find: impl Fn(&GroupDescriptor) -> Option<PhysicalDeviceId>,
+    ) {
+        for group in self.groups.values_mut() {
+            if group
+                .physical
+                .is_none_or(|id| topology.physical_device(id).is_err())
+            {
+                group.physical = find(&group.descriptor);
+            }
+        }
     }
 
     pub(super) fn project(&mut self, topology: &Topology, records: &mut Records) {

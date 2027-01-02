@@ -148,5 +148,5 @@ mise run test -p kbctl -E 'test(input::) | test(platform::) | test(runtime::inpu
 ```
 
 These tests establish metadata and lifecycle behavior, not interoperability with a physical keyboard. Hardware status
-protocols and USB/HID management discovery remain separate work. [Host indicators](host-indicators.md) and the
-[read-only CLI host](cli.md) compose this service without changing its metadata-only boundary.
+protocols remain separate work. [USB and HID hardware discovery](hardware-discovery.md) shares this service's monitor.
+[Host indicators](host-indicators.md) and the [read-only CLI host](cli.md) compose this service without changing its metadata-only boundary.

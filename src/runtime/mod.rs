@@ -5,6 +5,7 @@ use miette::Diagnostic;
 use std::{collections::BTreeMap, sync::Arc, time::Instant};
 use thiserror::Error;
 
+mod hardware;
 mod input;
 
 use crate::{
@@ -48,6 +49,9 @@ pub(crate) enum RuntimeError {
     #[error(transparent)]
     #[diagnostic(transparent)]
     Input(#[from] input::InputError),
+    #[error(transparent)]
+    #[diagnostic(transparent)]
+    Hardware(#[from] hardware::HardwareError),
 }
 pub(crate) type Result<T> = std::result::Result<T, RuntimeError>;
 
@@ -83,6 +87,7 @@ struct Action {
 
 pub(crate) struct Runtime {
     inputs: input::Inventory,
+    hardware: hardware::Inventory,
     topology: Topology,
     store: StateStore,
     clock: Arc<dyn Clock>,
@@ -110,6 +115,7 @@ impl Runtime {
         let records = topology_records(&topology, &mut endpoint_times, Timestamp::ZERO);
         Ok(Self {
             inputs: input::Inventory::default(),
+            hardware: hardware::Inventory::default(),
             topology,
             store: StateStore::new(records, epochs)?,
             clock,
@@ -215,6 +221,7 @@ impl Runtime {
         }
         let mut records = topology_records(&self.topology, &mut self.endpoint_times, action.at);
         self.inputs.project(&self.topology, &mut records);
+        self.hardware.project(&self.topology, &mut records);
         for (id, registered) in &self.sessions {
             let record = StateRecord::Session {
                 id: *id,

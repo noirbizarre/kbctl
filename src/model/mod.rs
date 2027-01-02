@@ -10,6 +10,7 @@
 
 pub(crate) mod capability;
 pub(crate) mod connection;
+pub(crate) mod hardware;
 pub(crate) mod identity;
 pub(crate) mod input;
 pub(crate) mod observation;

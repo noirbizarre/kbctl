@@ -36,7 +36,7 @@ pub(crate) enum ProblemKind {
 
 /// Stable snapshot data; the diagnostic edge can additionally retain an OS error source.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, miette::Diagnostic)]
-#[error("input discovery could not {} at {} ({:?}, OS code {:?})", .operation, .path.display(), .kind, .os_code)]
+#[error("device discovery could not {} at {} ({:?}, OS code {:?})", .operation, .path.display(), .kind, .os_code)]
 #[diagnostic(
     code(kbctl::input::discovery),
     help(

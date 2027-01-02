@@ -20,7 +20,7 @@ use crate::{
 pub(crate) mod builtin;
 mod matching;
 
-pub(crate) use crate::model::identity::Identification;
+pub(crate) use crate::model::identity::{DeviceMode, Identification};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PhysicalMetadata<'a> {
@@ -85,11 +85,6 @@ pub(crate) struct SourceRecord {
     pub(crate) scope: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DeviceMode {
-    Runtime,
-    Bootloader,
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PhysicalSelector {
     pub(crate) usb: UsbIds,
@@ -448,6 +443,25 @@ impl Registry {
             identification,
             assessments,
         }
+    }
+    /// Roles one channel could fill, for devices that have no topology record.
+    /// This is diagnostic context: it neither resolves an assignment nor selects a backend.
+    pub(crate) fn channel_roles<'a>(
+        definition: &'a DeviceDefinition,
+        transport: TransportKind,
+        interface_number: Option<u8>,
+        collections: &[HidMetadata],
+    ) -> Vec<(&'a ProtocolReference, &'a EndpointRole)> {
+        definition
+            .protocols
+            .iter()
+            .flat_map(|protocol| protocol.roles.iter().map(move |role| (protocol, role)))
+            .filter(|(_, role)| {
+                matching::channel_checks(&role.selector, transport, interface_number, collections)
+                    .iter()
+                    .all(|check| check.verdict() == Verdict::Satisfied)
+            })
+            .collect()
     }
     pub(crate) fn source(&self, id: &str) -> Option<&SourceRecord> {
         self.sources.get(id)

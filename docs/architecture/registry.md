@@ -10,6 +10,7 @@ Defy and Naya Create definitions. These recognize reviewed identifiers, not hard
 The [CLI device commands](../cli.md) expose identification through the live input-discovery host.
 Issue #11 reuses physical predicates through `Registry::identify_metadata` for the independent
 [input inventory](../input-discovery.md), without manufacturing physical devices, association plans or management routes.
+Issue #14 applies them to [USB and HID hardware](../hardware-discovery.md), where a unique runtime match creates a keyboard.
 
 ## Definitions and provenance
 
@@ -45,8 +46,9 @@ not normalized into another device's descriptor. An advertised serial can narrow
 a verified `HardwareIdentity`, establish uniqueness or pair split units. Missing serial is ordinary discovery data.
 
 Endpoint selectors require an explicit HID/serial transport and may constrain USB interface number, HID usage page
-and usage. Every constraint must hold on the **same endpoint and its associated interface**. HID metadata describes
-that addressable collection; another collection on the same interface cannot supply a missing usage. Unknown fields
+and usage. Every constraint must hold on the **same endpoint and its associated interface**. An endpoint lists the
+top-level HID collections of its device node, and the usage page and usage must match within one of them; another
+collection on the same node or interface cannot supply a missing usage. Unknown fields
 are `None`, not zero or wildcards. Partial HID knowledge is preserved, and HID facts on serial channels are rejected
 by the model. Interface numbers need not exist for every transport.
 

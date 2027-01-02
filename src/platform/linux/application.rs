@@ -66,7 +66,11 @@ impl LinuxHost {
             None
         };
         let application = Application::new(
-            LinuxSource::new(),
+            if operation.collects_hardware() {
+                LinuxSource::with_hardware()
+            } else {
+                LinuxSource::new()
+            },
             opener,
             registry::builtin::registry()?,
             Arc::new(SystemClock),

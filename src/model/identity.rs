@@ -57,8 +57,15 @@ runtime_id!(
     HostSourceId,
     HostGeneration,
     InputDeviceId,
-    InputEndpointId
+    InputEndpointId,
+    HardwareDeviceId
 );
+
+impl HardwareDeviceId {
+    pub(crate) fn new() -> Result<Self> {
+        Self::allocate()
+    }
+}
 
 impl InputDeviceId {
     pub(crate) fn new() -> Result<Self> {
@@ -77,6 +84,13 @@ pub(crate) enum Identification {
     Unknown,
     Identified(String),
     Ambiguous(Vec<String>),
+}
+
+/// A bootloader shares the keyboard's hardware but accepts firmware, not keyboard requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DeviceMode {
+    Runtime,
+    Bootloader,
 }
 
 impl BackendSessionId {

@@ -7,5 +7,6 @@ Power Button
   Class: other
   Placement: origin unknown; location unknown
   Path: /dev/input/event0
+
 Rows are input attachments, not verified chassis; (+N) counts extra endpoints.
 Readable handles are inventory-relative; --verbose shows qualified aliases and identity evidence.

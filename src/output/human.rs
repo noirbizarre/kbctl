@@ -1,7 +1,7 @@
 //! Command-specific terminal presentation; selectors and state words remain useful without styling.
 use super::{Document, Notice};
 use crate::{
-    application::devices::{DeviceView, EndpointView, LockObservation, LockState},
+    application::devices::{DeviceView, EndpointView, HardwareView, LockObservation, LockState},
     error::{Error, Result},
     model::{
         identity::InputEndpointId,
@@ -10,16 +10,20 @@ use crate::{
         state::{SourceAvailability, Validity},
     },
 };
-use console::{Style, Term, measure_text_width, truncate_str};
+use console::{Style, Term, measure_text_width};
 use console_colors::{Stream, detect_stream};
 use std::{
     collections::BTreeSet,
     io::{self, Write},
 };
 
+mod hardware;
+
 #[derive(Clone, Debug)]
 pub(crate) struct View {
     pub(crate) devices: Vec<DeviceView>,
+    pub(crate) hardware: Vec<HardwareView>,
+    pub(crate) hardware_discovery: DiscoveryStatus,
     pub(crate) discovery: DiscoveryStatus,
     pub(crate) notices: Vec<Notice>,
     pub(crate) selected_endpoint: Option<InputEndpointId>,
@@ -52,7 +56,11 @@ pub(crate) fn render(
 ) -> Result<()> {
     // Inspection is the explicit diagnostic command, even without a verbosity flag.
     options.detail |= document.command == "device.inspect";
-    let mut renderer = Renderer { writer, options };
+    let mut renderer = Renderer {
+        writer,
+        options,
+        notes: vec![],
+    };
     if let Some(receipt) = &document.control_result {
         renderer
             .control(receipt)
@@ -68,6 +76,8 @@ pub(crate) fn render(
 struct Renderer<'a, W: Write> {
     writer: &'a mut W,
     options: Options,
+    /// Footer lines, printed once after everything else. Backticks mark commands and flags.
+    notes: Vec<String>,
 }
 impl<W: Write> Renderer<'_, W> {
     fn control(&mut self, receipt: &crate::application::control::Receipt) -> io::Result<()> {
@@ -127,6 +137,37 @@ impl<W: Write> Renderer<'_, W> {
             .apply_to(text)
             .to_string()
     }
+    /// Colors the commands and flags between backticks. The backticks are markup and never printed.
+    fn hint(&self, text: &str) -> String {
+        text.split('`')
+            .enumerate()
+            .map(|(index, part)| {
+                if index % 2 == 1 {
+                    self.styled(part, Style::new().cyan())
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect()
+    }
+    fn note(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        // `status --verbose` renders both the list and the indicators, which share some notes.
+        if !self.notes.contains(&text) {
+            self.notes.push(text);
+        }
+    }
+    fn footer(&mut self) -> io::Result<()> {
+        if self.notes.is_empty() {
+            return Ok(());
+        }
+        writeln!(self.writer)?;
+        for note in std::mem::take(&mut self.notes) {
+            let line = self.hint(&note);
+            writeln!(self.writer, "{line}")?;
+        }
+        Ok(())
+    }
     fn heading(&mut self, text: &str) -> io::Result<()> {
         writeln!(
             self.writer,
@@ -161,15 +202,29 @@ impl<W: Write> Renderer<'_, W> {
         let Some(view) = &document.human_view else {
             return Ok(());
         };
-        if document.command == "indicator.watch" {
+        let watching = document.command == "indicator.watch";
+        if watching {
             self.heading(&format!("Indicators ({})", document.event))?;
         }
-        self.health(view)?;
+        // Keep the header apart from the devices, like the footer.
+        if self.health(view)? || watching {
+            writeln!(self.writer)?;
+        }
         match document.command {
-            "device.list" => self.list(view)?,
+            "device.list" => {
+                // "No keyboards found" would contradict a keyboard listed just below it.
+                if !view.devices.is_empty() || !view.hardware.iter().any(|h| h.keyboard.is_some()) {
+                    self.list(view)?;
+                }
+                self.hardware_list(view)?;
+            }
             "device.inspect" => {
                 for device in &view.devices {
                     self.inspect(device, view.selected_endpoint)?;
+                }
+                for hardware in &view.hardware {
+                    // Without an input device, the hardware name is the title and not a section.
+                    self.hardware_inspect(hardware, view.devices.is_empty())?;
                 }
             }
             "indicator.status" | "indicator.watch" => self.indicators(view)?,
@@ -189,8 +244,10 @@ impl<W: Write> Renderer<'_, W> {
                     ),
                 )?;
                 self.label("Management", "unavailable (no backend sessions started)")?;
+                writeln!(self.writer)?;
                 if self.options.detail {
                     self.list(view)?;
+                    writeln!(self.writer)?;
                 }
                 self.indicators(view)?;
             }
@@ -210,18 +267,16 @@ impl<W: Write> Renderer<'_, W> {
                     self.label("Recovery", &notice.help)?;
                 }
             } else {
-                self.label(
-                    "Diagnostics",
-                    &format!(
-                        "{} problem(s); use --verbose for details",
-                        view.notices.len()
-                    ),
-                )?;
+                self.note(format!(
+                    "Diagnostics: {} problem(s); use `--verbose` for details.",
+                    view.notices.len()
+                ));
             }
         }
-        Ok(())
+        self.footer()
     }
-    fn health(&mut self, view: &View) -> io::Result<()> {
+    /// Returns whether anything was reported; healthy discovery prints nothing.
+    fn health(&mut self, view: &View) -> io::Result<bool> {
         let inventory = match &view.discovery.inventory {
             InventoryStatus::Current => None,
             InventoryStatus::NotScanned => Some("not scanned; device inventory is unknown"),
@@ -231,6 +286,18 @@ impl<W: Write> Renderer<'_, W> {
         };
         if let Some(status) = inventory {
             self.label("Discovery", status)?;
+        }
+        // Not scanned is normal here: indicator commands do not collect hardware.
+        if let InventoryStatus::Degraded(problems) = &view.hardware_discovery.inventory {
+            self.label(
+                "Hardware discovery",
+                "degraded; listed USB and HID hardware may be incomplete",
+            )?;
+            if self.options.detail {
+                for problem in problems {
+                    self.problem(problem)?;
+                }
+            }
         }
         if let MonitorStatus::Degraded(problem) = &view.discovery.monitor {
             self.label(
@@ -248,27 +315,27 @@ impl<W: Write> Renderer<'_, W> {
                 self.problem(problem)?;
             }
         }
-        Ok(())
+        Ok(inventory.is_some()
+            || matches!(
+                view.hardware_discovery.inventory,
+                InventoryStatus::Degraded(_)
+            )
+            || matches!(view.discovery.monitor, MonitorStatus::Degraded(_)))
     }
     fn list(&mut self, view: &View) -> io::Result<()> {
         if view.devices.is_empty() {
-            return writeln!(
-                self.writer,
-                "{}",
-                if matches!(view.discovery.inventory, InventoryStatus::Current) {
-                    if view.all_inputs {
-                        "No input devices found."
-                    } else {
-                        "No keyboards found. Use `device list --all` to inspect all input devices."
-                    }
-                } else {
-                    if view.all_inputs {
-                        "No input devices available; discovery is uncertain."
-                    } else {
-                        "No recognized keyboards available; discovery is uncertain. Use `device list --all` for other inputs."
-                    }
+            let current = matches!(view.discovery.inventory, InventoryStatus::Current);
+            let text = self.hint(match (current, view.all_inputs) {
+                (true, true) => "No input devices found.",
+                (true, false) => {
+                    "No keyboards found. Use `device list --all` to inspect all input devices."
                 }
-            );
+                (false, true) => "No input devices available; discovery is uncertain.",
+                (false, false) => {
+                    "No recognized keyboards available; discovery is uncertain. Use `device list --all` for other inputs."
+                }
+            });
+            return writeln!(self.writer, "{text}");
         }
         let rows: Vec<_> = view
             .devices
@@ -303,12 +370,12 @@ impl<W: Write> Renderer<'_, W> {
                 (safe(&d.name), d.user_selector.id.as_str(), safe(&path))
             })
             .collect();
-        let natural_name_width = rows
+        let name_width = rows
             .iter()
             .map(|r| measure_text_width(&r.0))
             .max()
             .unwrap_or(4)
-            .clamp(4, 24);
+            .max(4);
         let id_width = rows
             .iter()
             .map(|r| measure_text_width(r.1))
@@ -320,12 +387,7 @@ impl<W: Write> Renderer<'_, W> {
             .map(|r| measure_text_width(&r.2))
             .max()
             .unwrap_or(4);
-        let name_width = natural_name_width.min(
-            self.options
-                .width
-                .saturating_sub(id_width + path_width + 4)
-                .max(12),
-        );
+        // Names are never shortened: a table that does not fit becomes stacked rows.
         let table =
             !view.all_inputs && name_width + id_width + path_width + 4 <= self.options.width;
         if table {
@@ -334,12 +396,11 @@ impl<W: Write> Renderer<'_, W> {
                 "NAME", "SELECTOR"
             ))?;
             for (name, id, path) in &rows {
-                let name = truncate_str(name, name_width, "...");
-                let padding = " ".repeat(name_width.saturating_sub(measure_text_width(&name)));
+                let padding = " ".repeat(name_width.saturating_sub(measure_text_width(name)));
                 writeln!(
                     self.writer,
                     "{}{}  {}{}  {path}",
-                    self.styled(&name, Style::new().bold()),
+                    self.styled(name, Style::new().bold()),
                     padding,
                     self.styled(id, Style::new().cyan()),
                     " ".repeat(id_width.saturating_sub(measure_text_width(id)))
@@ -350,10 +411,7 @@ impl<W: Write> Renderer<'_, W> {
                 writeln!(
                     self.writer,
                     "{}",
-                    self.styled(
-                        &truncate_str(name, self.options.width.max(12), "..."),
-                        Style::new().bold().cyan()
-                    )
+                    self.styled(name, Style::new().bold().cyan())
                 )?;
                 // Selectors are kept whole and unadorned for copying, even on a narrower physical terminal.
                 writeln!(self.writer, "  {}", self.styled(id, Style::new().cyan()))?;
@@ -371,11 +429,8 @@ impl<W: Write> Renderer<'_, W> {
                 self.label("Path", path)?;
             }
         }
-        writeln!(
-            self.writer,
-            "Rows are input attachments, not verified chassis; (+N) counts extra endpoints."
-        )?;
-        self.selector_notes(&view.devices)?;
+        self.note("Rows are input attachments, not verified chassis; (+N) counts extra endpoints.");
+        self.selector_notes(&view.devices);
         if self.options.detail {
             for device in &view.devices {
                 writeln!(self.writer)?;
@@ -384,35 +439,30 @@ impl<W: Write> Renderer<'_, W> {
         }
         Ok(())
     }
-    fn selector_notes(&mut self, devices: &[DeviceView]) -> io::Result<()> {
+    fn selector_notes(&mut self, devices: &[DeviceView]) {
         if !devices.is_empty() {
-            writeln!(
-                self.writer,
-                "Readable handles are inventory-relative; --verbose shows qualified aliases and identity evidence."
-            )?;
+            self.note(
+                "Readable handles are inventory-relative; `--verbose` shows qualified aliases and identity evidence.",
+            );
         }
         if devices
             .iter()
             .any(|d| d.user_selector.stability == "attachment_scoped")
         {
-            writeln!(
-                self.writer,
-                "--at- qualifiers follow attachment topology; persistence across reconnects is not guaranteed."
-            )?;
+            self.note(
+                "--at- qualifiers follow attachment topology; persistence across reconnects is not guaranteed.",
+            );
         }
         if devices.iter().any(|d| d.user_selector.ambiguous) {
-            writeln!(
-                self.writer,
-                "Ambiguous selectors: inspect identity evidence and locators; matching never selects the first device."
-            )?;
+            self.note(
+                "Ambiguous selectors: inspect identity evidence and locators; matching never selects the first device.",
+            );
         }
         if devices.iter().any(|d| d.grouping == "uncertain_attachment") {
-            writeln!(
-                self.writer,
-                "Some attachment membership is uncertain; inspect for endpoint evidence."
-            )?;
+            self.note(
+                "Some attachment membership is uncertain; use `device inspect` for endpoint evidence.",
+            );
         }
-        Ok(())
     }
     fn device_heading(&mut self, device: &DeviceView) -> io::Result<()> {
         let name = safe(&device_name(device, false));
@@ -428,10 +478,7 @@ impl<W: Write> Renderer<'_, W> {
             writeln!(
                 self.writer,
                 "{}",
-                self.styled(
-                    &truncate_str(&name, self.options.width.max(12), "..."),
-                    Style::new().bold().cyan()
-                )
+                self.styled(&name, Style::new().bold().cyan())
             )?;
             writeln!(
                 self.writer,
@@ -448,15 +495,15 @@ impl<W: Write> Renderer<'_, W> {
             .filter(|d| d.has_indicators() || view.selected)
             .collect();
         if devices.is_empty() {
-            return writeln!(
-                self.writer,
+            let text = self.hint(&format!(
                 "No recognized keyboard indicator endpoints{}; use `device list --all` for other inputs.",
                 if matches!(view.discovery.inventory, InventoryStatus::Current) {
                     " found"
                 } else {
                     " available; discovery is uncertain"
                 }
-            );
+            ));
+            return writeln!(self.writer, "{text}");
         }
         for (index, device) in devices.iter().enumerate() {
             if index > 0 {
@@ -520,9 +567,9 @@ impl<W: Write> Renderer<'_, W> {
                 || d.lock(HostLock::Scroll).contributing.len() > 1
         }) && !self.options.detail
         {
-            writeln!(self.writer, "Use --verbose for endpoint values.")?;
+            self.note("Use `--verbose` for endpoint values.");
         }
-        self.selector_notes(&view.devices)?;
+        self.selector_notes(&view.devices);
         Ok(())
     }
     fn state(&self, observation: LockObservation) -> String {
@@ -542,6 +589,7 @@ impl<W: Write> Renderer<'_, W> {
         selected: Option<InputEndpointId>,
     ) -> io::Result<()> {
         self.device_heading(device)?;
+        writeln!(self.writer)?;
         self.heading("Identity evidence")?;
         self.label("Display name", &device.name)?;
         self.label("User selector", &device.user_selector.id)?;

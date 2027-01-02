@@ -22,6 +22,10 @@ pub(crate) trait Source {
     fn start_monitor(&mut self) -> Result<(), Problem>;
     fn drain(&mut self, budget: usize) -> Result<Drain, Problem>;
     fn scan(&mut self) -> Scan;
+    /// None means this host does not collect USB/HID hardware, not that none is attached.
+    fn scan_hardware(&mut self) -> Option<crate::model::hardware::Scan> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -193,11 +197,18 @@ impl<S: Source> Service<S> {
                 _ => None,
             };
         }
-        let successful = scan.complete
+        let mut successful = scan.complete
             && scan.problems.is_empty()
             && matches!(self.monitor, MonitorStatus::Watching);
         problems.extend(scan.problems.iter().cloned());
-        let publication = runtime.apply_input_scan(scan, self.monitor.clone(), now)?;
+        let mut publication = runtime.apply_input_scan(scan, self.monitor.clone(), now)?;
+        if let Some(mut scan) = self.source.scan_hardware() {
+            crate::hardware::identify(&self.registry, &mut scan);
+            successful &= scan.complete && scan.problems.is_empty();
+            problems.extend(scan.problems.iter().cloned());
+            // After inputs: this commit links the input groups published just above to their keyboards.
+            publication = runtime.apply_hardware_scan(scan, self.monitor.clone(), now)?;
+        }
         self.dirty = false;
         let delay = if successful {
             self.backoff = self.config.retry;

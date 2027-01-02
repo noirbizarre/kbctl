@@ -6,6 +6,8 @@ writer. [`state::StateReader`](../../src/state/mod.rs) supplies immutable snapsh
 The [CLI](../cli.md) queries and watches this service; hardware-management protocols, daemon hosting, D-Bus and persistence
 remain integration work. Issue #11 adds [Linux input metadata discovery](../input-discovery.md) and runtime-owned input
 group/endpoint/discovery-status records, sharing these same snapshots and commits without creating logical keyboards.
+Issue #14 adds [hardware](../hardware-discovery.md) device and discovery-status records, and creates a logical keyboard for
+each uniquely recognized runtime device in the same commit.
 Issue #12 adds [host indicator collection](../host-indicators.md), explicit input-source bindings and per-lock unavailable
 receipts. Per-lock failures are stamped unknown values plus failure facts, distinct from plain unknown and known false.
 
