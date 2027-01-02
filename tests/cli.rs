@@ -104,7 +104,8 @@ fn console_scroll_is_a_structured_operational_failure_before_any_console_access(
 fn piped_json_setup_failures_are_compact_uncolored_and_actionable() {
     // Missing runtime storage fails before discovery or indicator hardware is touched.
     let output = kbctl()
-        .args(["indicator", "status", "--json"])
+        // `--color` must not break `kbctl --color --json | jq` either.
+        .args(["indicator", "status", "--json", "--color"])
         .env_remove("XDG_RUNTIME_DIR")
         .env("FORCE_COLOR", "1")
         .env("CLICOLOR_FORCE", "1")
@@ -139,6 +140,65 @@ fn human_setup_failures_are_diagnostics_on_stderr() {
         .code(1)
         .stdout("")
         .stderr(predicate::str::contains("XDG_RUNTIME_DIR"));
+}
+
+#[test]
+fn color_options_win_over_the_environment_for_help_and_argument_errors() {
+    let escape = || predicate::str::contains("\u{1b}[");
+    kbctl()
+        .args(["--color", "--help"])
+        .env("NO_COLOR", "1")
+        .assert()
+        .success()
+        .stdout(escape());
+    kbctl()
+        .args(["--no-color", "--help"])
+        .env_remove("NO_COLOR")
+        .env("FORCE_COLOR", "1")
+        .assert()
+        .success()
+        .stdout(escape().not());
+    kbctl()
+        .args(["--no-color", "unknown"])
+        .env_remove("NO_COLOR")
+        .env("FORCE_COLOR", "1")
+        .assert()
+        .code(2)
+        .stderr(escape().not());
+    kbctl()
+        .args(["--color", "--no-color", "status"])
+        .assert()
+        .code(2);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn diagnostics_follow_color_options_then_no_color_then_force_color() {
+    // Missing runtime storage fails before discovery or indicator hardware is touched.
+    for (option, no_color, colored) in [
+        (Some("--color"), "1", true),
+        (Some("--no-color"), "", false),
+        (None, "1", false),
+        // An empty `NO_COLOR` counts as unset, so `FORCE_COLOR` applies.
+        (None, "", true),
+    ] {
+        let output = kbctl()
+            .args(["indicator", "status"])
+            .args(option)
+            .env_remove("XDG_RUNTIME_DIR")
+            .env("NO_COLOR", no_color)
+            .env("FORCE_COLOR", "1")
+            .assert()
+            .code(1)
+            .get_output()
+            .clone();
+        let text = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(
+            text.contains('\u{1b}'),
+            colored,
+            "option {option:?}, NO_COLOR={no_color:?}"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
