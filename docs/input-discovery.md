@@ -136,8 +136,9 @@ that status rather than treat retained records as a newly verified complete scan
 
 Linux builds require `pkg-config` and libudev development files (`libudev-dev` on Debian/Ubuntu, provided by `systemd` on
 Arch). `Cross.toml` installs target-architecture libraries inside each existing GNU cross image and selects its pkg-config
-directory; runner libraries cannot substitute for AArch64 libraries. Windows/macOS compile the portable model/service and
-mock tests without Linux bindings. When linked by a host, the adapter requires the system libudev runtime library.
+directory; runner libraries cannot substitute for AArch64 libraries. Linux is the only supported
+platform, and the only one that CI builds and tests. When linked by a host, the adapter requires the system libudev
+runtime library.
 
 Tests use synthetic metadata, injected permission/race failures, temporary sysfs-like trees, a mocked notification source,
 the real runtime/state store and `ManualClock`. They require no physical devices, input access, udev rules or sleeps:

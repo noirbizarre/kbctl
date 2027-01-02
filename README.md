@@ -24,11 +24,7 @@
 ## Installation
 
 ```bash
-cargo install kbctl
-```
-
-```bash
-brew install noirbizarre/homebrew-tap/kbctl
+cargo install --locked kbctl
 ```
 
 ```bash

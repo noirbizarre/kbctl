@@ -1,4 +1,5 @@
-# git-tpl — https://noirbizarre.github.io/git-tpl/configuration/
+#:schema https://noirbizarre.github.io/git-tpl/project.schema.json
+# git-tpl — https://noirbizarre.github.io/git-tpl/reference/configuration/
 #
 # This file is versioned with the project. Edit an answer and run
 # `git tpl update` to re-render the template with it.
@@ -12,22 +13,24 @@ aur = true
 aur_package_name = "kbctl"
 author = "Axel Haustant"
 bin_name = "kbctl"
-categories = "command-line-utilities"
+categories = ["command-line-utilities"]
 copyright_holder = "Axel Haustant"
-copyright_year = 2026
+copyright_year = "2026"
 crate = "kbctl"
 description = "A unified control plane for programmable keyboards"
 docs = false
 gh_ship_token_mode = "app"
-homebrew = true
-homebrew_tap = "noirbizarre/homebrew-tap"
+homebrew = false
+insta = true
 keywords = "cli, keyboard"
 kind = "binary"
+logos = []
 man_pages = true
 mbx = true
 msrv = true
 msrv_version = "1.88"
 owner = "noirbizarre"
+platforms = ["linux"]
 publish = true
 rolling_prerelease = false
 service = true

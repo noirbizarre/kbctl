@@ -4,11 +4,31 @@
 //! another, and keeping them apart is what lets `build.rs` and the tests reuse
 //! the argument definitions without running the program.
 
+use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::{Parser, Subcommand, ValueEnum};
+use console_colors::ColorArgs;
+
+/// The colours of `--help`. Clap's defaults are only bold and underlined.
+///
+/// ANSI palette colours rather than RGB, so they follow the terminal's theme.
+/// Errors keep clap's own colours.
+const STYLES: Styles = Styles::styled()
+    .header(AnsiColor::Yellow.on_default().effects(Effects::BOLD))
+    .usage(AnsiColor::Yellow.on_default().effects(Effects::BOLD))
+    .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .placeholder(AnsiColor::Magenta.on_default());
 
 /// A unified control plane for programmable keyboards
 #[derive(Debug, Parser)]
-#[command(name = "kbctl", version, about, long_about = None)]
+#[command(
+    name = "kbctl",
+    version,
+    about,
+    long_about = None,
+    styles = STYLES,
+    // `wrap_help` follows the terminal's width; very long lines are hard to read.
+    max_term_width = 100,
+)]
 pub struct Cli {
     /// Show endpoint/metadata details and diagnostic causes (JSON is always complete).
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
@@ -17,6 +37,10 @@ pub struct Cli {
     /// Render JSON (colored on terminals, compact and uncolored when piped).
     #[arg(long, global = true)]
     pub json: bool,
+
+    /// The `--color` and `--no-color` options.
+    #[command(flatten)]
+    pub color: ColorArgs,
 
     /// The subcommand to run.
     #[command(subcommand)]

@@ -11,6 +11,7 @@ use crate::{
     },
 };
 use console::{Style, Term, measure_text_width, truncate_str};
+use console_colors::{Stream, detect_stream};
 use std::{
     collections::BTreeSet,
     io::{self, Write},
@@ -39,7 +40,8 @@ impl Options {
         Self {
             detail,
             width: usize::from(term.size().1),
-            color: term.is_term() && console::colors_enabled(),
+            // `console` ignores `--color`/`--no-color`; detect like help, JSON and diagnostics do.
+            color: detect_stream(Stream::Stdout).has_color(),
         }
     }
 }

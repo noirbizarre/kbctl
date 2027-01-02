@@ -30,8 +30,9 @@ categories = ["command-line-utilities"]
 # is mapped by hand, from that same catalogue — one override per selected
 # target, so this list never drifts from the publish matrix.
 #
-# `pkg-fmt = "bin"`: the publish workflow uploads the raw executable, not an
-# archive — see publish-release.yaml's "Build and stage the asset" step.
+# `pkg-fmt = "bin"`: these URLs point at the raw executables the publish workflow
+# uploads, not at a release archive — see publish-release.yaml's "Build and stage
+# the asset" step.
 [package.metadata.binstall]
 pkg-fmt = "bin"
 
@@ -73,15 +74,20 @@ strip = true
 [dependencies]
 # Restart-safe opaque state epochs; std keeps OS entropy failures actionable.
 getrandom = { version = "0.4", features = ["std"] }
-# Errors & diagnostics. `thiserror` for typed errors inside the library,
-# `miette` to render them at the binary edge.
+# Errors & diagnostics. `thiserror` for typed errors, `miette` for the help
+# and codes they carry.
 thiserror = "2"
-miette = { version = "7", features = ["fancy"] }
+miette = "7"
 
 # CLI
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
 console = "0.16"
-console-json = "0.1.1"
+# Renders the diagnostics in the terminal, in place of miette's `fancy` feature.
+miette-console = "0.3"
+# Decides when help, errors and diagnostics are colored, from the options and the environment.
+console-colors = { version = "0.3", features = ["clap"] }
+# Shares `console-colors` 0.3 with the crates above, so JSON follows the same options.
+console-json = "0.3"
 # CLI selectors must have a documented, reproducible digest across compiler/process versions.
 sha2 = "0.11"
 
@@ -98,11 +104,12 @@ rstest = "0.29"
 pretty_assertions = "1"
 
 [build-dependencies]
-# Same derive feature as [dependencies]' `clap`, since build.rs recompiles
-# src/cli.rs from scratch rather than linking against the library crate.
+# Same features as [dependencies]' `clap` and `console-colors`, since build.rs
+# recompiles src/cli.rs from scratch rather than linking against the library crate.
 clap = { version = "4", features = ["derive", "env", "wrap_help"] }
-clap_mangen = "0.3"
+clap_mangen = { version = "0.3", features = ["env"] }
 clap_complete = "4"
+console-colors = { version = "0.3", features = ["clap"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Metadata discovery and processed hotplug notifications; no event-stream access.

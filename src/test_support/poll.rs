@@ -26,7 +26,7 @@ pub(crate) fn ready<F: Future>(future: F) -> F::Output {
     ready_with_budget(future, 256)
 }
 pub(crate) fn ready_with_budget<F: Future>(future: F, polls: usize) -> F::Output {
-    let mut future = Box::pin(future);
+    let mut future = std::pin::pin!(future);
     let counter = Arc::new(WakeCounter::default());
     let waker = Waker::from(counter.clone());
     for _ in 0..polls {

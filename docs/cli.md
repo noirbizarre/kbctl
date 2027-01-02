@@ -191,11 +191,21 @@ Human output uses concise command-specific views, restrained terminal color and 
 understandable without color. `--verbose` adds detail; `RUST_BACKTRACE` expands errors without changing successful output.
 `--json` is global and may appear before or after a subcommand. It retains full metadata for the query's visible devices,
 regardless of verbosity. Use `device list --all --json` for the complete raw input inventory.
-JSON rendering uses
-[`console-json`](https://github.com/noirbizarre/console-json); that library owns terminal detection and color policy.
 
-- Terminal: pretty JSON, with colors when the library detects support.
-- Pipe or redirected stdout: compact uncolored JSON, regardless of forced-color environment settings.
+Help, errors, human output and JSON follow the same [`console-colors`](https://github.com/noirbizarre/console-colors)
+rules. The first match decides, and an empty variable counts as unset:
+
+1. `--color` enables colors and `--no-color` disables them. Both are global, and giving both is an error.
+2. `NO_COLOR` disables colors.
+3. `FORCE_COLOR` enables colors, or disables them when it is `0` or `false`.
+4. `CLICOLOR_FORCE` enables colors unless it is `0`, then `CLICOLOR=0` disables them.
+5. Otherwise, output is colored only on a terminal that supports colors.
+
+`--color` and `FORCE_COLOR` therefore also color redirected human output, for example
+`kbctl --color device list | less -R`. Redirected JSON is the exception: [`console-json`](https://github.com/noirbizarre/console-json) never colors it.
+
+- Terminal: pretty JSON, colored according to the rules above.
+- Pipe or redirected stdout: compact uncolored JSON, even with `--color` or `FORCE_COLOR`.
 - One-shot command: one JSON document and a trailing newline.
 - Watch: one initial `snapshot` document, then `update` documents; `resync` means a subscription was rebuilt after
   overflow or an epoch change. Every document contains a full replacement view. When piped, this is NDJSON, flushed
