@@ -382,7 +382,7 @@ fn pending_event_waits_do_not_block_commands_and_unsolicited_input_is_not_a_repl
     let backend = backend(Profile::Both);
     let mut session = rig.connect(&backend, rig.candidate(&backend));
     let mut receiver = session.take_events().unwrap();
-    let mut waiting = Box::pin(receiver.next());
+    let mut waiting = std::pin::pin!(receiver.next());
     assert!(poll_once(waiting.as_mut()).is_pending());
     rig.wires[&rig.primary].push(vec![0xa0, 42]);
     let firmware = ready(
@@ -442,7 +442,7 @@ fn idle_push_wakes_the_host_and_receiver_and_event_wait_cancellation_loses_nothi
     let waker = std::task::Waker::from(wake.clone());
     let mut cx = Context::from_waker(&waker);
     {
-        let mut waiting = Box::pin(receiver.next());
+        let mut waiting = std::pin::pin!(receiver.next());
         assert!(waiting.as_mut().poll(&mut cx).is_pending());
     }
     assert!(session.poll_drive(&mut cx).is_pending());
