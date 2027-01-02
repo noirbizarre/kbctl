@@ -53,24 +53,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.build.target }}
-      # Bootstrap the toolchain before relocating temporary storage, but keep cache cleanup before drive teardown.
-      - name: Tune Windows runner
-        uses: ./.github/actions/setup-windows
-        if: runner.os == 'Windows'
       # Published binaries must not depend on shared compiler-output caches.
       - uses: jdx/mr-boxington-action@v1
         with:
           backend: local
       - uses: taiki-e/install-action@cross
         if: matrix.build.cross
-      # Standalone Windows binaries must start without a separately installed redistributable.
-      - name: Statically link the MSVC C runtime
-        if: endsWith(matrix.build.target, 'windows-msvc')
-        run: echo "RUSTFLAGS=${RUSTFLAGS} -C target-feature=+crt-static" >> "$GITHUB_ENV"
-      - name: Verify Windows build storage
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./.github/actions/setup-windows/verify.ps1
       - name: Build and stage the asset
         env:
           TARGET: ${{ matrix.build.target }}

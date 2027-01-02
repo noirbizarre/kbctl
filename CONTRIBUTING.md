@@ -14,10 +14,6 @@ Mise's postinstall hook installs both `pre-commit` and `commit-msg` hooks.
 Prek installs Commitizen and its Emotional plugin in an isolated Python environment
 for commit-message validation.
 
-Windows CI places build outputs and temporary files on a ReFS Dev Drive.
-The shared setup action exports `TMP`, `TEMP` and `TMPDIR` for all subsequent
-steps and child processes, with temporary storage outside the cached target directory.
-
 ### Mr Boxington build caching
 
 [Mr Boxington](https://mr-boxington.jdx.dev/setup) is enabled through mise's
@@ -120,6 +116,16 @@ optional comprehensive check.
 
 ## Tasks
 
+Commit `Cargo.lock`: local build, test, coverage and lint tasks use `--locked`,
+as does CI, to enforce the committed dependency versions without updating them.
+If the lockfile is missing in a fresh project, run `cargo generate-lockfile`
+before running these commands.
+
+Dependency updates are explicit: run `cargo update` (or `cargo update -p <package>`
+for a targeted update), review the `Cargo.lock` diff, run the relevant checks and
+commit the updated lockfile. After intentionally changing dependencies in
+`Cargo.toml`, update the lockfile explicitly before running locked tasks.
+
 `mise build` uses source/output freshness checks to avoid starting Cargo when
 nothing changed. Cargo handles incremental compilation whenever the task runs, with mbx caching.
 The default tracks `src/`, `build.rs`, the manifests, toolchain and Cargo config,
@@ -127,11 +133,12 @@ and checks the debug binary output.
 Extend `tasks.build.sources` for external path dependencies or build assets.
 Adjust its outputs for custom target directories or compilation targets.
 After changing environment-only inputs such as `RUSTFLAGS` or `RUSTUP_TOOLCHAIN`,
-use `mise run --force build`. Use `mise exec -- cargo build` directly for one-off
+use `mise run --force build`. Use `mise exec -- cargo build --locked` directly for one-off
 profile/target options.
 
 | Command | What it does |
 |---|---|
+| `mise default` | Format, lint, build and test |
 | `mise build` | Build the project |
 | `mise cli` | Run `kbctl` from source (passes flags through) |
 | `mise man` | Collect the generated man page and shell completions into `dist/` |
@@ -148,6 +155,7 @@ profile/target options.
 | `mise ci` | `check` |
 | `mise changelog` | Preview the changelog for unreleased commits |
 | `mise release` | Show the version the next release would take |
+| `mise ship:validate` | Check the release setup with the `gh ship` extension |
 | `mise tpl:update` | Bring the rendered template ref up to date |
 | `mise tpl:diff` | Show what merging the template would change |
 | `mise tpl:merge` | Merge the updated rendered template |
@@ -250,8 +258,6 @@ Also configure:
 - ownership of the crate name `kbctl` on crates.io, and Trusted Publishing
   configured for owner `noirbizarre`, repository `kbctl`, workflow
   `publish-release.yaml`, and environment `release`.
-- a `homebrew` environment holding the secret `TAP_TOKEN`, scoped to push to
-  `noirbizarre/homebrew-tap` only.
 - an `aur` environment holding the secret `AUR_SSH_PRIVATE_KEY`, for the AUR
   account that owns the `kbctl` package.
 
